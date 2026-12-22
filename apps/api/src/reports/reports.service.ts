@@ -80,9 +80,12 @@ export class ReportsService {
     const prevMonthFrom = istStartOfDay(prevMonthYear, prevMonth, 1);
     const prevMonthTo = istEndOfDay(prevMonthYear, prevMonth, prevMonthLastDay);
 
-    const twelveMonthsAgoYear = today.month === 12 ? today.year : today.year - 1;
-    const twelveMonthsAgoMonth = today.month === 12 ? 1 : today.month + 1;
-    const twelveMonthsFrom = istStartOfDay(twelveMonthsAgoYear, twelveMonthsAgoMonth, 1);
+    const heatmapStartParts = shiftDays(-370);
+    const heatmapFrom = istStartOfDay(
+      heatmapStartParts.year,
+      heatmapStartParts.month,
+      heatmapStartParts.day,
+    );
 
     const salesCol = this.connection.collection('sales');
     const paymentsCol = this.connection.collection('payments');
@@ -113,7 +116,7 @@ export class ReportsService {
       totalProducts,
       lowStockProducts,
       dailyAgg,
-      monthlyAgg,
+      heatmapAgg,
       paymentAgg,
       bestProductsAgg,
       popularServicesAgg,
@@ -159,14 +162,14 @@ export class ReportsService {
           {
             $match: {
               status: SaleStatus.COMPLETED,
-              createdAt: { $gte: twelveMonthsFrom, $lte: todayTo },
+              createdAt: { $gte: heatmapFrom, $lte: todayTo },
             },
           },
           {
             $group: {
               _id: {
                 $dateToString: {
-                  format: '%Y-%m',
+                  format: '%Y-%m-%d',
                   date: '$createdAt',
                   timezone: BUSINESS_TIMEZONE,
                 },
@@ -269,25 +272,6 @@ export class ReportsService {
       });
     }
 
-    // Zero-fill last 12 months
-    const monthlyMap = new Map(
-      monthlyAgg.map((m) => [m._id as string, { revenuePaise: m.revenuePaise as number, billCount: m.billCount as number }]),
-    );
-    const monthlyRevenue: DashboardResponse['monthlyRevenue'] = [];
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date(Date.UTC(today.year, today.month - 1 - i, 1));
-      const y = d.getUTCFullYear();
-      const m = d.getUTCMonth() + 1;
-      const key = `${y}-${String(m).padStart(2, '0')}`;
-      const hit = monthlyMap.get(key);
-      monthlyRevenue.push({
-        month: key,
-        label: `${MONTH_NAMES[m - 1]} ${String(y).slice(2)}`,
-        revenuePaise: hit?.revenuePaise ?? 0,
-        billCount: hit?.billCount ?? 0,
-      });
-    }
-
     const paymentMap = new Map(
       paymentAgg.map((p) => [
         p._id as PaymentMethod,
@@ -330,7 +314,11 @@ export class ReportsService {
         lowStockProducts,
       },
       dailySales,
-      monthlyRevenue,
+      revenueHeatmap: heatmapAgg.map((d) => ({
+        date: d._id as string,
+        revenuePaise: (d.revenuePaise as number) ?? 0,
+        billCount: (d.billCount as number) ?? 0,
+      })),
       paymentMethods,
       bestSellingProducts: bestProductsAgg.map((p) => ({
         productId: toId(p._id),

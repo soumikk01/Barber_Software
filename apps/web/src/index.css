@@ -3,6 +3,14 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --background: #ffffff;
+    --foreground: #18181b;
+    --accent: #b45309;
+    --border: #e7e5e4;
+    --muted-foreground: #71717a;
+  }
+
   html,
   body,
   #root {

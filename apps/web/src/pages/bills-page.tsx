@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Barcode, Eye, Plus, Search, Trash2 } from 'lucide-react';
@@ -60,10 +60,20 @@ interface PaymentLine {
 
 export function BillsPage() {
   const qc = useQueryClient();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState(searchParams.get('search') ?? '');
   const [statusFilter, setStatusFilter] = useState('');
+  const [fromDate, setFromDate] = useState(searchParams.get('from') ?? '');
+  const [toDate, setToDate] = useState(searchParams.get('to') ?? '');
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const paramFrom = searchParams.get('from') ?? '';
+    const paramTo = searchParams.get('to') ?? '';
+    setFromDate(paramFrom);
+    setToDate(paramTo);
+    setPage(1);
+  }, [searchParams]);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [customerId, setCustomerId] = useState('');
@@ -95,11 +105,13 @@ export function BillsPage() {
   });
 
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['bills', search, statusFilter, page],
+    queryKey: ['bills', search, statusFilter, fromDate, toDate, page],
     queryFn: () =>
       api.getPaginated<SaleRecord>('/billing', {
         search: search || undefined,
         status: statusFilter || undefined,
+        from: fromDate || undefined,
+        to: toDate || undefined,
         page,
         limit: 20,
       }),
@@ -223,8 +235,8 @@ export function BillsPage() {
         }
       />
 
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row">
-        <div className="relative flex-1 sm:max-w-xs">
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
+        <div className="relative flex-1 lg:max-w-xs">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             value={search}
@@ -242,13 +254,93 @@ export function BillsPage() {
             setStatusFilter(e.target.value);
             setPage(1);
           }}
-          className="sm:w-44"
+          className="lg:w-44"
         >
           <option value="">All Statuses</option>
           <option value={SaleStatus.COMPLETED}>Completed</option>
           <option value={SaleStatus.CANCELLED}>Cancelled</option>
         </NativeSelect>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="date"
+            aria-label="From date"
+            value={fromDate}
+            onChange={(e) => {
+              const next = e.target.value;
+              setFromDate(next);
+              setPage(1);
+              const updated = new URLSearchParams(searchParams);
+              if (next) updated.set('from', next);
+              else updated.delete('from');
+              setSearchParams(updated, { replace: true });
+            }}
+            className="w-40"
+          />
+          <span className="text-xs text-muted-foreground">to</span>
+          <Input
+            type="date"
+            aria-label="To date"
+            value={toDate}
+            onChange={(e) => {
+              const next = e.target.value;
+              setToDate(next);
+              setPage(1);
+              const updated = new URLSearchParams(searchParams);
+              if (next) updated.set('to', next);
+              else updated.delete('to');
+              setSearchParams(updated, { replace: true });
+            }}
+            className="w-40"
+          />
+          {(fromDate || toDate) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setFromDate('');
+                setToDate('');
+                setPage(1);
+                const updated = new URLSearchParams(searchParams);
+                updated.delete('from');
+                updated.delete('to');
+                setSearchParams(updated, { replace: true });
+              }}
+            >
+              Clear dates
+            </Button>
+          )}
+        </div>
       </div>
+
+      {(fromDate || toDate) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-warning-soft px-3 py-2 text-xs text-warning">
+          <span>
+            Showing bills &amp; sales{' '}
+            {fromDate && toDate && fromDate === toDate ? (
+              <>
+                for <strong>{fromDate}</strong>
+              </>
+            ) : (
+              <>
+                from <strong>{fromDate || 'start'}</strong> to <strong>{toDate || 'today'}</strong>
+              </>
+            )}{' '}
+            ({data?.meta?.total ?? bills.length}{' '}
+            {(data?.meta?.total ?? bills.length) === 1 ? 'bill' : 'bills'})
+          </span>
+          {bills.length > 0 && (
+            <span className="font-semibold">
+              Page total:{' '}
+              {formatINR(
+                bills
+                  .filter((b) => b.status === SaleStatus.COMPLETED)
+                  .reduce((sum, b) => sum + b.grandTotalPaise, 0),
+              )}
+            </span>
+          )}
+        </div>
+      )}
 
       {isError && (
         <ErrorBanner message={(error as Error).message} onRetry={() => void refetch()} />

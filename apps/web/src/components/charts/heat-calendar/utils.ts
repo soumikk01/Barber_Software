@@ -1,0 +1,37 @@
+export const STEPS = [0, 24, 46, 70, 94] as const;
+
+export const EMPTY = 'color-mix(in srgb, var(--foreground) 6%, transparent)';
+
+export const CELL = 16;
+export const GAP = 4;
+export const PITCH = CELL + GAP;
+export const MONTH_ROW = 12;
+
+export const DAYS = Array.from({ length: 7 }, (_, d) => ({ id: `d${d}`, d }));
+
+export const LIFT = [1.3, 1.08, 1.03];
+
+export const startOfDay = (d: Date) => {
+  const x = new Date(d);
+  x.setUTCHours(0, 0, 0, 0);
+  return x;
+};
+
+export const addDays = (d: Date, n: number) => {
+  const x = new Date(d);
+  x.setUTCDate(x.getUTCDate() + n);
+  return x;
+};
+
+export const mondayOf = (d: Date) => addDays(startOfDay(d), -((d.getUTCDay() + 6) % 7));
+
+export const dateFormats = (locale = 'en-US') => ({
+  day: new Intl.DateTimeFormat(locale, {
+    timeZone: 'UTC',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }),
+  month: new Intl.DateTimeFormat(locale, { timeZone: 'UTC', month: 'short' }),
+  range: new Intl.DateTimeFormat(locale, { timeZone: 'UTC', month: 'short', day: 'numeric' }),
+});

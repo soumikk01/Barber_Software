@@ -1,5 +1,6 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -25,7 +26,15 @@ import {
   YAxis,
 } from 'recharts';
 import type { DashboardResponse } from '@barber-pos/shared';
-import { PAYMENT_METHOD_LABELS, paiseToRupees } from '@barber-pos/shared';
+import { getIstDateParts, PAYMENT_METHOD_LABELS, paiseToRupees } from '@barber-pos/shared';
+import {
+  HeatCalendar,
+  HeatCalendarGrid,
+  HeatCalendarLegend,
+  HeatCalendarTooltip,
+} from '@/components/charts/heat-calendar';
+import { addDays, mondayOf } from '@/components/charts/heat-calendar/utils';
+import { NumberTicker } from '@/components/motion/number-ticker';
 import { api } from '@/lib/api-client';
 import { useAuth } from '@/stores/auth-context';
 import { formatDateIST, formatINR } from '@/lib/utils';
@@ -43,13 +52,79 @@ import {
 } from '@/components/ui/table';
 
 const PAYMENT_COLORS = ['#B45309', '#18181B', '#71717A', '#D6D3D1'];
+const HEATMAP_WEEKS = 52;
+
+function toUtcDateKey(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export function DashboardPage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { data, isLoading, isError, error, refetch } = useQuery<DashboardResponse>({
     queryKey: ['dashboard'],
     queryFn: () => api.get<DashboardResponse>('/reports/dashboard'),
   });
+
+  const heatmap = useMemo(() => {
+    const todayIst = getIstDateParts(data ? new Date(data.generatedAt) : new Date());
+    const endDate = new Date(Date.UTC(todayIst.year, todayIst.month - 1, todayIst.day));
+    const startDate = addDays(mondayOf(endDate), -(HEATMAP_WEEKS - 1) * 7);
+
+    const byDate = new Map<string, { revenuePaise: number; billCount: number }>();
+    let maxRevenuePaise = 0;
+    let totalRevenuePaise = 0;
+    let totalBills = 0;
+
+    for (const entry of data?.revenueHeatmap ?? []) {
+      byDate.set(entry.date, { revenuePaise: entry.revenuePaise, billCount: entry.billCount });
+      if (entry.revenuePaise > maxRevenuePaise) maxRevenuePaise = entry.revenuePaise;
+      totalRevenuePaise += entry.revenuePaise;
+      totalBills += entry.billCount;
+    }
+
+    const values: number[][] = Array.from({ length: HEATMAP_WEEKS }, (_, w) =>
+      Array.from({ length: 7 }, (_, d) => {
+        const key = toUtcDateKey(addDays(startDate, w * 7 + d));
+        const rev = byDate.get(key)?.revenuePaise ?? 0;
+        if (rev <= 0 || maxRevenuePaise <= 0) return 0;
+        return Math.max(0.22, rev / maxRevenuePaise);
+      }),
+    );
+
+    return {
+      endDate,
+      byDate,
+      values,
+      maxCount: Math.max(1, Math.round(maxRevenuePaise / 100)),
+      totalRevenuePaise,
+      totalBills,
+    };
+  }, [data]);
+
+  const dateDayFmt = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'UTC',
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+    [],
+  );
+  const dateRangeFmt = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'UTC',
+        month: 'short',
+        day: 'numeric',
+      }),
+    [],
+  );
 
   const todayDisplay = new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata',
@@ -89,10 +164,6 @@ export function DashboardPage() {
   const dailyChartData = data.dailySales.map((d) => ({
     ...d,
     revenue: paiseToRupees(d.revenuePaise),
-  }));
-  const monthlyChartData = data.monthlyRevenue.map((m) => ({
-    ...m,
-    revenue: paiseToRupees(m.revenuePaise),
   }));
   const activePaymentSlices = data.paymentMethods
     .filter((p) => p.amountPaise > 0)
@@ -293,22 +364,100 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* Monthly Revenue Chart */}
+      {/* Monthly Revenue Heatmap (Last 12 Months) */}
       <Card>
-        <CardHeader>
-          <CardTitle>Monthly Revenue (Last 12 Months)</CardTitle>
-          <CardDescription>Historical revenue trend excluding cancelled invoices</CardDescription>
+        <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:space-y-0">
+          <div>
+            <CardTitle>Monthly Revenue (Last 12 Months)</CardTitle>
+            <CardDescription>
+              Daily revenue activity over the past 12 months • Hover for details, double-click any
+              date to view its bills &amp; sales
+            </CardDescription>
+          </div>
+          <div className="text-left sm:text-right">
+            <div className="text-lg font-semibold tracking-tight text-foreground">
+              {formatINR(heatmap.totalRevenuePaise, false)}
+            </div>
+            <div className="text-[11px] text-muted-foreground">
+              {heatmap.totalBills} {heatmap.totalBills === 1 ? 'bill' : 'bills'} in 12 months
+            </div>
+          </div>
         </CardHeader>
-        <CardContent className="h-64">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={monthlyChartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E7E5E4" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#71717A' }} />
-              <YAxis tick={{ fontSize: 11, fill: '#71717A' }} tickFormatter={(v) => `₹${v}`} />
-              <Tooltip formatter={(value: number) => [`₹${value.toFixed(2)}`, 'Revenue']} />
-              <Bar dataKey="revenue" fill="#18181B" radius={[4, 4, 0, 0]} maxBarSize={36} />
-            </BarChart>
-          </ResponsiveContainer>
+        <CardContent>
+          <div className="overflow-x-auto pb-1">
+            <HeatCalendar
+              unit="INR"
+              weeks={HEATMAP_WEEKS}
+              endDate={heatmap.endDate}
+              maxCount={heatmap.maxCount}
+              values={heatmap.values}
+              color="var(--accent)"
+              onCellDoubleClick={(_cell, date) => {
+                const dateKey = toUtcDateKey(date);
+                navigate(`/owner/bills?from=${dateKey}&to=${dateKey}`);
+              }}
+              labels={{
+                less: 'Low',
+                more: 'High',
+              }}
+            >
+              <HeatCalendarGrid>
+                <HeatCalendarTooltip className="min-w-[200px]">
+                  {(tip) => {
+                    let revPaise = 0;
+                    let bills = 0;
+                    const cursor = new Date(tip.startDate);
+                    while (cursor <= tip.endDate) {
+                      const entry = heatmap.byDate.get(toUtcDateKey(cursor));
+                      if (entry) {
+                        revPaise += entry.revenuePaise;
+                        bills += entry.billCount;
+                      }
+                      cursor.setUTCDate(cursor.getUTCDate() + 1);
+                    }
+                    return (
+                      <div className="space-y-1.5 text-left">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-[11px] font-medium text-muted-foreground">
+                            {tip.days > 1
+                              ? `${dateRangeFmt.format(tip.startDate)} – ${dateRangeFmt.format(tip.endDate)} (${tip.days} days)`
+                              : dateDayFmt.format(tip.date)}
+                          </span>
+                          {revPaise > 0 && (
+                            <span
+                              aria-hidden="true"
+                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent shadow-[0_0_0_3px_rgba(180,83,9,0.16)]"
+                            />
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="inline-flex items-center font-mono text-sm font-semibold tracking-tight tabular-nums text-foreground">
+                            <NumberTicker
+                              value={paiseToRupees(revPaise)}
+                              prefix="₹"
+                              decimals={2}
+                              locale="en-IN"
+                              duration={0.3}
+                              startOnView={false}
+                            />
+                          </span>
+                          <span className="inline-flex items-center rounded-full bg-zinc-900/[0.06] px-2 py-0.5 text-[11px] font-medium text-foreground">
+                            {bills} {bills === 1 ? 'bill' : 'bills'}
+                          </span>
+                        </div>
+                        {tip.days === 1 && (
+                          <div className="border-t border-zinc-900/[0.06] pt-1 text-[10px] font-medium text-accent">
+                            Double-click to view bills &amp; sales →
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }}
+                </HeatCalendarTooltip>
+              </HeatCalendarGrid>
+              <HeatCalendarLegend />
+            </HeatCalendar>
+          </div>
         </CardContent>
       </Card>
 

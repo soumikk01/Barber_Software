@@ -342,7 +342,7 @@ export interface DashboardResponse {
     lowStockProducts: number;
   };
   dailySales: Array<{ date: string; label: string; revenuePaise: number; billCount: number }>;
-  monthlyRevenue: Array<{ month: string; label: string; revenuePaise: number; billCount: number }>;
+  revenueHeatmap: Array<{ date: string; revenuePaise: number; billCount: number }>;
   paymentMethods: Array<{ method: PaymentMethod; amountPaise: number; count: number }>;
   bestSellingProducts: Array<{
     productId: string;
