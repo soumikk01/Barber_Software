@@ -6,7 +6,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
     <input
       type={type}
       className={cn(
-        'flex h-9 w-full rounded-md border border-input bg-surface px-3 py-1 text-sm text-foreground transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+        'flex h-9 w-full rounded-lg border border-input bg-surface px-3 py-1 text-sm text-foreground shadow-card transition-colors placeholder:text-muted-foreground focus-visible:border-[#a3a3a3] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-neutral-400/30 disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       ref={ref}
@@ -22,7 +22,7 @@ export const Textarea = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <textarea
     className={cn(
-      'flex min-h-[76px] w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+      'flex min-h-[76px] w-full rounded-lg border border-input bg-surface px-3 py-2 text-sm text-foreground shadow-card transition-colors placeholder:text-muted-foreground focus-visible:border-[#a3a3a3] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-neutral-400/30 disabled:cursor-not-allowed disabled:opacity-50',
       className,
     )}
     ref={ref}
@@ -50,7 +50,7 @@ export const NativeSelect = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      'flex h-9 w-full rounded-md border border-input bg-surface px-3 py-1 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+      'flex h-9 w-full rounded-lg border border-input bg-surface px-3 py-1 text-sm text-foreground shadow-card transition-colors focus-visible:border-[#a3a3a3] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-neutral-400/30 disabled:cursor-not-allowed disabled:opacity-50',
       className,
     )}
     {...props}

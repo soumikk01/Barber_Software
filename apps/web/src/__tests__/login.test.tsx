@@ -76,4 +76,21 @@ describe('LoginPage', () => {
 
     expect(await screen.findByText('Invalid credentials')).toBeInTheDocument();
   });
+
+  it('toggles password visibility when clicking the eye button', async () => {
+    render(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+
+    const passwordInput = screen.getByPlaceholderText('Enter your password');
+    expect(passwordInput).toHaveAttribute('type', 'password');
+
+    await userEvent.click(screen.getByRole('button', { name: /show password/i }));
+    expect(passwordInput).toHaveAttribute('type', 'text');
+
+    await userEvent.click(screen.getByRole('button', { name: /hide password/i }));
+    expect(passwordInput).toHaveAttribute('type', 'password');
+  });
 });

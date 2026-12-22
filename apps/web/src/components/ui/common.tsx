@@ -15,7 +15,7 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
+        <h1 className="text-xl font-semibold tracking-[-0.022em] text-foreground">{title}</h1>
         {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -39,24 +39,24 @@ export function StatCard({
   tone?: 'default' | 'warning' | 'success' | 'danger';
 }) {
   return (
-    <div className="rounded-lg border border-border bg-surface p-4 shadow-card">
+    <div className="rounded-xl border border-border bg-surface p-4 shadow-card">
       <div className="flex items-start justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground">{label}</span>
         {icon && (
           <span
             className={cn(
-              'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border',
+              'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border',
               tone === 'warning' && 'border-amber-200 bg-warning-soft text-warning',
               tone === 'success' && 'border-green-200 bg-success-soft text-success',
               tone === 'danger' && 'border-red-200 bg-destructive-soft text-destructive',
-              tone === 'default' && 'border-border bg-stone-50 text-stone-600',
+              tone === 'default' && 'border-border bg-[#f8f9fb] text-[#4e5157]',
             )}
           >
             {icon}
           </span>
         )}
       </div>
-      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
+      <div className="mt-2 text-2xl font-semibold tracking-[-0.025em] text-foreground">{value}</div>
       {(subtext || (changePercent !== undefined && changePercent !== null)) && (
         <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
           {changePercent !== undefined && changePercent !== null && (
@@ -89,7 +89,7 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface px-6 py-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
       <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-stone-100 text-stone-500">
         {icon ?? <Inbox className="h-5 w-5" />}
       </div>
@@ -132,7 +132,7 @@ export function InlineAlert({
   return (
     <div
       className={cn(
-        'rounded-md border px-3 py-2 text-xs',
+        'rounded-lg border px-3 py-2 text-xs',
         variant === 'success' && 'border-green-200 bg-success-soft text-success',
         variant === 'error' && 'border-red-200 bg-destructive-soft text-destructive',
         variant === 'info' && 'border-amber-200 bg-warning-soft text-warning',

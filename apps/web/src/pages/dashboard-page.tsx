@@ -51,7 +51,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 
-const PAYMENT_COLORS = ['#B45309', '#18181B', '#71717A', '#D6D3D1'];
+const PAYMENT_COLORS = ['#B45309', '#030712', '#71717A', '#D6D3D1'];
 const HEATMAP_WEEKS = 52;
 
 function toUtcDateKey(date: Date): string {
@@ -298,7 +298,7 @@ export function DashboardPage() {
           <CardContent className="h-72">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={dailyChartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E7E5E4" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5E5E5" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#71717A' }} />
                 <YAxis tick={{ fontSize: 11, fill: '#71717A' }} tickFormatter={(v) => `₹${v}`} />
                 <Tooltip

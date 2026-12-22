@@ -150,16 +150,16 @@ export function OwnerLayout() {
   };
 
   const SidebarContent = (
-    <div className="flex h-full flex-col bg-sidebar text-white">
-      <div className="flex h-14 items-center gap-2.5 border-b border-sidebar-border px-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-white">
+    <div className="kl-sidebar-bg flex h-full flex-col text-white">
+      <div className="flex h-14 items-center gap-2.5 border-b border-white/10 px-5">
+        <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-white text-[#030712] shadow-card">
           <Scissors className="h-4 w-4" />
         </div>
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold tracking-tight">
+          <div className="truncate text-sm font-semibold tracking-[-0.02em] text-white">
             {settingsData?.shopName ?? 'Barber POS'}
           </div>
-          <div className="text-[10px] uppercase tracking-widest text-sidebar-muted">
+          <div className="text-[10px] uppercase tracking-widest text-white/50">
             Owner Portal
           </div>
         </div>
@@ -168,7 +168,7 @@ export function OwnerLayout() {
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Primary navigation">
         {NAV_GROUPS.map((group) => (
           <div key={group.label}>
-            <div className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            <div className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">
               {group.label}
             </div>
             <div className="space-y-0.5">
@@ -181,15 +181,19 @@ export function OwnerLayout() {
                     onClick={() => setMobileOpen(false)}
                     className={({ isActive }) =>
                       cn(
-                        'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
+                        'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
                         isActive
-                          ? 'bg-accent text-white'
-                          : 'text-zinc-300 hover:bg-sidebar-hover hover:text-white',
+                          ? 'bg-white/[0.11] text-white ring-1 ring-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-md'
+                          : 'text-white/70 hover:bg-white/[0.06] hover:text-white',
                       )
                     }
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
+                    {({ isActive }) => (
+                      <>
+                        <Icon className={cn('h-4 w-4 shrink-0', isActive && 'text-amber-400')} />
+                        <span>{item.label}</span>
+                      </>
+                    )}
                   </NavLink>
                 );
               })}
@@ -198,13 +202,18 @@ export function OwnerLayout() {
         ))}
       </nav>
 
-      <div className="border-t border-sidebar-border p-3">
-        <div className="rounded-md bg-zinc-800/70 px-3 py-2 text-xs">
-          <div className="flex items-center gap-1.5 font-medium text-zinc-200">
-            <FileText className="h-3.5 w-3.5 text-amber-400" />
-            <span>Employee POS</span>
+      <div className="border-t border-white/10 p-3">
+        <div className="rounded-xl border border-white/10 bg-[#0b0813]/45 px-3 py-2.5 text-xs backdrop-blur-md">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="flex items-center gap-1.5 font-medium text-white/90">
+              <FileText className="h-3.5 w-3.5 text-amber-400" />
+              <span>Employee POS</span>
+            </span>
+            <span className="rounded-md bg-[#3b4fd8] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[#eef0ff]">
+              Stage 2
+            </span>
           </div>
-          <p className="mt-0.5 text-[11px] text-zinc-400">
+          <p className="mt-1 text-[11px] text-white/50">
             Backend API ready — UI planned for Stage 2.
           </p>
         </div>
@@ -243,12 +252,12 @@ export function OwnerLayout() {
 
       {/* Main Content */}
       <div className="flex flex-1 flex-col lg:pl-60">
-        <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-surface px-4 lg:px-6">
+        <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-white/85 px-4 backdrop-blur-xl lg:px-6">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="rounded-md p-1.5 text-foreground hover:bg-muted lg:hidden"
+              className="rounded-lg p-1.5 text-foreground hover:bg-muted lg:hidden"
               aria-label="Open navigation menu"
             >
               <Menu className="h-5 w-5" />
@@ -256,7 +265,7 @@ export function OwnerLayout() {
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="flex h-9 w-44 items-center gap-2 rounded-md border border-border bg-canvas px-3 text-xs text-muted-foreground hover:border-stone-300 sm:w-64"
+              className="flex h-9 w-44 items-center gap-2 rounded-lg border border-border bg-canvas px-3 text-xs text-muted-foreground shadow-card transition-colors hover:border-[#a3a3a3] sm:w-64"
             >
               <Search className="h-3.5 w-3.5" />
               <span className="truncate">Quick search products, bills...</span>
@@ -284,7 +293,7 @@ export function OwnerLayout() {
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-lg border border-border bg-surface p-2 shadow-lg">
+                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-border/80 bg-white/95 p-2 shadow-lg backdrop-blur-xl">
                   <div className="flex items-center justify-between px-2 py-1.5">
                     <span className="text-xs font-semibold">Low Stock Alerts</span>
                     <Link
@@ -350,7 +359,7 @@ export function OwnerLayout() {
               </button>
 
               {profileOpen && (
-                <div className="absolute right-0 mt-2 w-52 rounded-lg border border-border bg-surface p-1.5 shadow-lg">
+                <div className="absolute right-0 mt-2 w-52 rounded-xl border border-border/80 bg-white/95 p-1.5 shadow-lg backdrop-blur-xl">
                   <div className="border-b border-border px-2.5 py-2">
                     <div className="truncate text-xs font-semibold text-foreground">
                       {user?.fullName}
