@@ -1,0 +1,35 @@
+{
+  "name": "barber-pos",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "npm@11.16.0",
+  "description": "Barber POS — Owner Administration System & Future Employee Billing POS Monorepo",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:api": "npm run dev --workspace=@barber-pos/api",
+    "dev:web": "npm run dev --workspace=@barber-pos/web",
+    "build": "npm run build:shared && npm run build:api && npm run build:web",
+    "turbo:build": "turbo run build",
+    "build:shared": "npm run build --workspace=@barber-pos/shared",
+    "build:api": "npm run build --workspace=@barber-pos/api",
+    "build:web": "npm run build --workspace=@barber-pos/web",
+    "typecheck": "npm run typecheck --workspace=@barber-pos/shared && npm run typecheck --workspace=@barber-pos/api && npm run typecheck --workspace=@barber-pos/web",
+    "test": "npm run test:api && npm run test:web",
+    "test:api": "npm run test --workspace=@barber-pos/api",
+    "test:web": "npm run test --workspace=@barber-pos/web",
+    "bootstrap:owner": "npm run bootstrap:owner --workspace=@barber-pos/api",
+    "db:sync-indexes": "npm run db:sync-indexes --workspace=@barber-pos/api"
+  },
+  "devDependencies": {
+    "turbo": "^2.4.4",
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
