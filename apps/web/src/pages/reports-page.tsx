@@ -91,7 +91,7 @@ export function ReportsPage() {
     );
 
     exportReportTablePdf(
-      `Barber POS — ${TABS.find((t) => t.id === tab)?.label} Report`,
+      `Tensil POS — ${TABS.find((t) => t.id === tab)?.label} Report`,
       `Period: ${preset}${customFrom ? ` (${customFrom} to ${customTo})` : ''} • Timezone: Asia/Kolkata`,
       headers,
       body,

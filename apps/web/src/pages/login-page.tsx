@@ -6,6 +6,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Role } from '@barber-pos/shared';
 import { useAuth } from '@/stores/auth-context';
+import { TensilLogoSvg } from '@/components/brand/tensil-logo';
 import './login-page.css';
 
 const loginSchema = z.object({
@@ -309,19 +310,15 @@ export function LoginPage() {
     <div ref={rootRef} className="kl-login">
       <div className="kl-shell">
         {/* ============================ BRAND PANEL ============================ */}
-        <aside className="kl-brand" aria-label="About Barber POS">
+        <aside className="kl-brand" aria-label="About Tensil POS">
           <div className="kl-brand__inset kl-brand__top">
-            <div className="kl-logo" aria-label="Barber POS">
-              <span className="kl-logo__mark" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="#030712" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="6" cy="6" r="3" />
-                  <circle cx="6" cy="18" r="3" />
-                  <path d="M20 4 8.12 15.88" />
-                  <path d="M14.47 14.48 20 20" />
-                  <path d="M8.12 8.12 12 12" />
-                </svg>
+            <div className="kl-logo" aria-label="Tensil POS">
+              <span className="kl-logo__mark kl-logo__mark--tensil" aria-hidden="true">
+                <TensilLogoSvg className="kl-logo__svg" />
               </span>
-              <span className="kl-logo__word">barber pos.</span>
+              <span className="kl-logo__word kl-logo__pos">
+                pOs<span className="kl-logo__dot">.</span>
+              </span>
             </div>
           </div>
 
@@ -426,7 +423,7 @@ export function LoginPage() {
           </div>
 
           <div className="kl-brand__inset kl-brand__bottom">
-            <p className="kl-legal">© 2026 Barber POS. All rights reserved.</p>
+            <p className="kl-legal">© 2026 Tensil POS. All rights reserved.</p>
           </div>
         </aside>
 

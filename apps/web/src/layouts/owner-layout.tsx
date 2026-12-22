@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/stores/auth-context';
+import { TensilMarkSvg } from '@/components/brand/tensil-logo';
 import { api } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -152,15 +153,15 @@ export function OwnerLayout() {
   const SidebarContent = (
     <div className="kl-sidebar-bg flex h-full flex-col text-white">
       <div className="flex h-14 items-center gap-2.5 border-b border-white/10 px-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-white text-[#030712] shadow-card">
-          <Scissors className="h-4 w-4" />
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-white/15 bg-white/[0.08] backdrop-blur-sm">
+          <TensilMarkSvg className="h-5 w-5" />
         </div>
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold tracking-[-0.02em] text-white">
-            {settingsData?.shopName ?? 'Barber POS'}
+            {settingsData?.shopName ?? 'Tensil POS'}
           </div>
           <div className="text-[10px] uppercase tracking-widest text-white/50">
-            Owner Portal
+            Tensil POS • Owner Portal
           </div>
         </div>
       </div>

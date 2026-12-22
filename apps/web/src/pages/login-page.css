@@ -172,9 +172,9 @@
 
 .kl-logo {
   display: inline-flex;
-  align-items: center;
-  height: calc(40 * var(--u));
-  gap: calc(10 * var(--u));
+  align-items: flex-end;
+  height: auto;
+  gap: calc(7 * var(--u));
   text-decoration: none;
   color: inherit;
 }
@@ -194,12 +194,40 @@
   height: calc(22 * var(--u));
 }
 
+.kl-logo__mark--tensil {
+  width: auto;
+  height: calc(44 * var(--u));
+  background: transparent;
+  border-radius: 0;
+  display: inline-flex;
+  align-items: flex-end;
+}
+
+.kl-logo__mark--tensil svg.kl-logo__svg {
+  display: block;
+  height: 100%;
+  width: auto;
+}
+
 .kl-logo__word {
   font-size: calc(22 * var(--u));
   line-height: 1;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: #fff;
+}
+
+.kl-logo__pos {
+  font-size: calc(29 * var(--u));
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  color: #f8faff;
+  margin-bottom: calc(-2.5 * var(--u));
+}
+
+.kl-logo__dot {
+  color: #ffc15d;
 }
 
 .kl-hero__title {
