@@ -6,6 +6,7 @@ import {
   Bell,
   Boxes,
   ChevronDown,
+  Cookie,
   FileText,
   FolderTree,
   KeyRound,
@@ -31,6 +32,7 @@ import {
   LogoIntroOverlay,
 } from '@/components/brand/logo-intro-overlay';
 import { api } from '@/lib/api-client';
+import { openCookiePreferences } from '@/lib/cookie-consent';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -442,6 +444,17 @@ export function OwnerLayout() {
                   >
                     <KeyRound className="h-3.5 w-3.5" />
                     Change Password
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openCookiePreferences();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-foreground hover:bg-muted"
+                  >
+                    <Cookie className="h-3.5 w-3.5" />
+                    Cookie Preferences
                   </button>
                   <button
                     type="button"

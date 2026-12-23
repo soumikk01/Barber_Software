@@ -6,7 +6,7 @@ import type { Request, Response } from 'express';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser, RequestUser } from '../common/decorators/current-user.decorator';
 import { AuthService } from './auth.service';
-import { ChangePasswordDto, LoginDto } from './dto/auth.dto';
+import { ChangePasswordDto, LoginDto, RegisterOwnerDto } from './dto/auth.dto';
 
 export const REFRESH_COOKIE_NAME = 'barber_pos_rt';
 
@@ -59,6 +59,24 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.authService.login(dto, this.getMeta(req));
+    this.setRefreshCookie(res, result.refreshToken, result.refreshExpiresAt);
+    return {
+      accessToken: result.accessToken,
+      user: result.user,
+    };
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('register')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Register a new owner account and initialize shop profile' })
+  async register(
+    @Body() dto: RegisterOwnerDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.register(dto, this.getMeta(req));
     this.setRefreshCookie(res, result.refreshToken, result.refreshExpiresAt);
     return {
       accessToken: result.accessToken,

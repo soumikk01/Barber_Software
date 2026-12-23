@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { z } from 'zod';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Role } from '@barber-pos/shared';
 import { useAuth } from '@/stores/auth-context';
+import { openCookiePreferences } from '@/lib/cookie-consent';
+import { EASE_OUT } from '@/lib/ease';
 import { TensilLogoSvg } from '@/components/brand/tensil-logo';
 import {
   canRunLogoIntro,
@@ -13,12 +16,72 @@ import {
 } from '@/components/brand/logo-intro-overlay';
 import './login-page.css';
 
+const LIQUID_CARD_VARIANTS = {
+  enter: (direction: number) => ({
+    opacity: 0,
+    x: direction * 28,
+    scale: 0.97,
+    filter: 'blur(8px)',
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    scale: 1,
+    filter: 'blur(0px)',
+    transition: {
+      opacity: { duration: 0.28, ease: EASE_OUT },
+      filter: { duration: 0.32, ease: EASE_OUT },
+      x: { type: 'spring' as const, stiffness: 300, damping: 28, mass: 0.8 },
+      scale: { type: 'spring' as const, stiffness: 300, damping: 28, mass: 0.8 },
+    },
+  },
+  exit: (direction: number) => ({
+    opacity: 0,
+    x: direction * -22,
+    scale: 0.975,
+    filter: 'blur(6px)',
+    transition: { duration: 0.16, ease: EASE_OUT },
+  }),
+};
+
+const LIQUID_THUMB_SPRING = {
+  type: 'spring' as const,
+  stiffness: 380,
+  damping: 24,
+  mass: 0.72,
+};
+
+const LIQUID_HEIGHT_SPRING = {
+  type: 'spring' as const,
+  stiffness: 300,
+  damping: 30,
+  mass: 0.75,
+};
+
 const loginSchema = z.object({
   identifier: z.string().trim().min(1, 'Email, phone number, or employee code is required'),
   password: z.string().min(1, 'Password is required'),
 });
 
+const registerSchema = z
+  .object({
+    ownerName: z.string().trim().min(2, 'Owner name must be at least 2 characters'),
+    shopName: z.string().trim().min(2, 'Shop name must be at least 2 characters'),
+    phone: z.string().trim().min(7, 'Enter a valid phone number'),
+    email: z.string().trim().email('Enter a valid email address'),
+    password: z
+      .string()
+      .min(8, 'Password must be at least 8 characters')
+      .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/, 'Use uppercase, lowercase, and a number'),
+    confirmPassword: z.string().min(1, 'Please confirm your password'),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  });
+
 type LoginForm = z.infer<typeof loginSchema>;
+type RegisterForm = z.infer<typeof registerSchema>;
 
 const TESTIMONIALS = [
   {
@@ -48,17 +111,38 @@ const TESTIMONIALS = [
 ] as const;
 
 export function LoginPage() {
-  const { login, isAuthenticated, user } = useAuth();
+  const { login, registerOwner, isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const reduceMotion = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLDivElement>(null);
+  const stageInnerRef = useRef<HTMLDivElement>(null);
   const playedIntroRef = useRef(canRunLogoIntro());
   const [introActive, setIntroActive] = useState(() => playedIntroRef.current);
   const [contentReady, setContentReady] = useState(() => !playedIntroRef.current);
   const [logoVisible, setLogoVisible] = useState(() => !playedIntroRef.current);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [switchDirection, setSwitchDirection] = useState<1 | -1>(1);
+  const [hasSwitched, setHasSwitched] = useState(false);
+  const [hoveredMode, setHoveredMode] = useState<'login' | 'register' | null>(null);
+  const [stageHeight, setStageHeight] = useState(0);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
+
+  // Measure active form height for fluid liquid height interpolation
+  useEffect(() => {
+    const el = stageInnerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const next = Math.ceil(el.getBoundingClientRect().height);
+      if (next > 0) setStageHeight(next);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const {
     register,
@@ -67,6 +151,10 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
+  });
+
+  const registerForm = useForm<RegisterForm>({
+    resolver: zodResolver(registerSchema),
   });
 
   // Hold page content behind pre-roll class while centered logo splash plays
@@ -268,6 +356,7 @@ export function LoginPage() {
         DRAWN(rule, '::after', offsetDelay(940), 'left center');
         PRESENCE($('.kl-trust__label'), offsetDelay(1000));
         PRESENCE($('.kl-switch'), offsetDelay(1020));
+        PRESENCE($('.kl-mode-wrap'), offsetDelay(1040));
         $$('.kl-marks__row').forEach((el, i) => PRESENCE(el, offsetDelay(1080 + i * 80), 600));
         PRESENCE($('.kl-auth__foot'), offsetDelay(1140), 480);
         PRESENCE($('.kl-legal'), offsetDelay(1200), 520);
@@ -327,6 +416,49 @@ export function LoginPage() {
       setError((err as Error).message || 'Invalid credentials');
     }
   };
+
+  const onRegisterSubmit = async (values: RegisterForm) => {
+    setError('');
+    setInfo('');
+    try {
+      await registerOwner({
+        ownerName: values.ownerName,
+        shopName: values.shopName,
+        phone: values.phone,
+        email: values.email,
+        password: values.password,
+      });
+      navigate('/owner/dashboard', { replace: true, state: { fromLogin: true } });
+    } catch (err) {
+      setError((err as Error).message || 'Could not create owner account');
+    }
+  };
+
+  const switchMode = (next: 'login' | 'register') => {
+    if (next === authMode) return;
+    setError('');
+    setInfo('');
+    setSwitchDirection(next === 'register' ? 1 : -1);
+    setHasSwitched(true);
+    setAuthMode(next);
+  };
+
+  const handlePillPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pill = pillRef.current;
+    if (!pill) return;
+    const rect = pill.getBoundingClientRect();
+    pill.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+    pill.style.setProperty('--my', `${e.clientY - rect.top}px`);
+  };
+
+  const fieldAnimProps = (index: number) =>
+    hasSwitched && !reduceMotion
+      ? {
+          initial: { opacity: 0, y: 10 },
+          animate: { opacity: 1, y: 0 },
+          transition: { delay: 0.04 + index * 0.035, duration: 0.28, ease: EASE_OUT },
+        }
+      : {};
 
   return (
     <div ref={rootRef} className="kl-login">
@@ -457,211 +589,621 @@ export function LoginPage() {
         <main className="kl-auth">
           <div className="kl-auth__main">
             <section className="kl-panel" aria-labelledby="signin-title">
-              <h1 className="kl-panel__title" id="signin-title">
-                Hello again!
-              </h1>
-              <p className="kl-panel__sub">
-                Sign in to manage your shop, staff, stock, and sales.
-              </p>
-
-              <div className="kl-passkey-slot">
-                <button
-                  className="kl-passkey"
-                  type="button"
-                  onClick={() => {
-                    setError('');
-                    setInfo(
-                      'Passkey & Employee POS quick-login are planned for Stage 2. Please continue with your owner password below.',
-                    );
-                    setFocus('identifier');
-                  }}
-                >
-                  <svg
-                    className="kl-passkey__icon"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
+              {hasSwitched ? (
+                <AnimatePresence mode="wait" custom={switchDirection} initial={false}>
+                  <motion.div
+                    key={authMode}
+                    custom={switchDirection}
+                    initial={
+                      reduceMotion
+                        ? false
+                        : { opacity: 0, y: switchDirection * 6, filter: 'blur(4px)' }
+                    }
+                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                    exit={
+                      reduceMotion
+                        ? undefined
+                        : { opacity: 0, y: switchDirection * -5, filter: 'blur(4px)' }
+                    }
+                    transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: EASE_OUT }}
                   >
-                    <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" />
-                    <path d="M14 13.12c0 2.38 0 6.38-1 8.88" />
-                    <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" />
-                    <path d="M2 12a10 10 0 0 1 18-6" />
-                    <path d="M2 16h.01" />
-                    <path d="M21.8 16c.2-2 .131-5.354 0-6" />
-                    <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" />
-                    <path d="M8.65 22c.21-.66.45-1.32.57-2" />
-                    <path d="M9 6.8a6 6 0 0 1 9 5.2v2" />
-                  </svg>
-                  <span className="kl-passkey__label">Unlock using a passkey</span>
-                  <span className="kl-pill">Stage 2</span>
-                </button>
-              </div>
+                    <h1 className="kl-panel__title" id="signin-title">
+                      {authMode === 'login' ? 'Hello again!' : 'Create your shop'}
+                    </h1>
+                    <p className="kl-panel__sub">
+                      {authMode === 'login'
+                        ? 'Sign in to manage your shop, staff, stock, and sales.'
+                        : 'Register as the owner and launch your admin portal in seconds.'}
+                    </p>
+                  </motion.div>
+                </AnimatePresence>
+              ) : (
+                <>
+                  <h1 className="kl-panel__title" id="signin-title">
+                    {authMode === 'login' ? 'Hello again!' : 'Create your shop'}
+                  </h1>
+                  <p className="kl-panel__sub">
+                    {authMode === 'login'
+                      ? 'Sign in to manage your shop, staff, stock, and sales.'
+                      : 'Register as the owner and launch your admin portal in seconds.'}
+                  </p>
+                </>
+              )}
 
-              <div className="kl-or kl-or--top" role="separator">
-                <span>Or use your password</span>
-              </div>
-
-              <form className="kl-form" onSubmit={handleSubmit(onSubmit)} noValidate>
-                {error && (
-                  <div className="kl-alert kl-alert--error" role="alert">
-                    {error}
-                  </div>
-                )}
-                {!error && info && (
-                  <div className="kl-alert kl-alert--info" role="status">
-                    {info}
-                  </div>
-                )}
-
-                <div className="kl-field">
-                  <label className="kl-label" htmlFor="identifier">
-                    Email or Phone Number
-                  </label>
-                  <div className="kl-control">
-                    <svg
-                      className="kl-control__icon"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <rect x="2" y="4" width="20" height="16" rx="2" />
-                      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-                    </svg>
-                    <input
-                      id="identifier"
-                      className="kl-input"
-                      type="text"
-                      autoComplete="username"
-                      placeholder="owner@yourshop.com"
-                      {...register('identifier')}
-                    />
-                  </div>
-                  {errors.identifier?.message && (
-                    <p className="kl-field-error">{errors.identifier.message}</p>
-                  )}
-                </div>
-
-                <div className="kl-field">
-                  <label className="kl-label" htmlFor="password">
-                    Password
-                  </label>
-                  <div className="kl-control">
-                    <svg
-                      className="kl-control__icon"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <rect x="3" y="11" width="18" height="11" rx="2" />
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                    </svg>
-                    <input
-                      id="password"
-                      className="kl-input"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      placeholder="Enter your password"
-                      {...register('password')}
-                    />
-                    <button
-                      className="kl-reveal"
-                      type="button"
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      aria-pressed={showPassword}
-                      aria-controls="password"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                    >
-                      {showPassword ? (
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-                          <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-                          <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                          <path d="m2 2 20 20" />
-                        </svg>
-                      ) : (
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      )}
-                    </button>
-                  </div>
-                  {errors.password?.message && (
-                    <p className="kl-field-error">{errors.password.message}</p>
-                  )}
-                </div>
-
-                <div className="kl-row">
-                  <label className="kl-check">
-                    <input type="checkbox" name="remember" defaultChecked />
-                    <span className="kl-check__box" aria-hidden="true">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+              <motion.div
+                className="kl-stage-wrap"
+                animate={
+                  stageHeight > 0 && hasSwitched && !reduceMotion
+                    ? { height: stageHeight }
+                    : undefined
+                }
+                transition={LIQUID_HEIGHT_SPRING}
+              >
+                <div ref={stageInnerRef} className="kl-stage-inner">
+                  <AnimatePresence mode="wait" custom={switchDirection} initial={false}>
+                    {authMode === 'login' ? (
+                      <motion.div
+                        key="login-view"
+                        custom={switchDirection}
+                        variants={reduceMotion ? undefined : LIQUID_CARD_VARIANTS}
+                        initial={reduceMotion ? false : 'enter'}
+                        animate="center"
+                        exit={reduceMotion ? undefined : 'exit'}
+                        className="will-change-transform"
                       >
-                        <path d="M20 6 9 17l-5-5" />
-                      </svg>
-                    </span>
-                    <span className="kl-check__text">Remember me</span>
-                  </label>
-                  <button
-                    type="button"
-                    className="kl-link-strong"
-                    onClick={() => {
-                      setError('');
-                      setInfo(
-                        'To reset an owner password, update it inside Shop Settings or re-run the secure bootstrap script: npm run bootstrap:owner.',
-                      );
-                    }}
+                        <motion.div className="kl-passkey-slot" {...fieldAnimProps(0)}>
+                      <button
+                        className="kl-passkey"
+                        type="button"
+                        onClick={() => {
+                          setError('');
+                          setInfo(
+                            'Passkey & Employee POS quick-login are planned for Stage 2. Please continue with your owner password below.',
+                          );
+                          setFocus('identifier');
+                        }}
+                      >
+                        <svg
+                          className="kl-passkey__icon"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" />
+                          <path d="M14 13.12c0 2.38 0 6.38-1 8.88" />
+                          <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" />
+                          <path d="M2 12a10 10 0 0 1 18-6" />
+                          <path d="M2 16h.01" />
+                          <path d="M21.8 16c.2-2 .131-5.354 0-6" />
+                          <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" />
+                          <path d="M8.65 22c.21-.66.45-1.32.57-2" />
+                          <path d="M9 6.8a6 6 0 0 1 9 5.2v2" />
+                        </svg>
+                        <span className="kl-passkey__label">Unlock using a passkey</span>
+                        <span className="kl-pill">Stage 2</span>
+                      </button>
+                    </motion.div>
+
+                    <div className="kl-or kl-or--top" role="separator">
+                      <span>Or use your password</span>
+                    </div>
+
+                    <form className="kl-form" onSubmit={handleSubmit(onSubmit)} noValidate>
+                      {error && (
+                        <div className="kl-alert kl-alert--error" role="alert">
+                          {error}
+                        </div>
+                      )}
+                      {!error && info && (
+                        <div className="kl-alert kl-alert--info" role="status">
+                          {info}
+                        </div>
+                      )}
+
+                      <motion.div className="kl-field" {...fieldAnimProps(1)}>
+                        <label className="kl-label" htmlFor="identifier">
+                          Email or Phone Number
+                        </label>
+                        <div className="kl-control">
+                          <svg
+                            className="kl-control__icon"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect x="2" y="4" width="20" height="16" rx="2" />
+                            <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                          </svg>
+                          <input
+                            id="identifier"
+                            className="kl-input"
+                            type="text"
+                            autoComplete="username"
+                            placeholder="owner@yourshop.com"
+                            {...register('identifier')}
+                          />
+                        </div>
+                        {errors.identifier?.message && (
+                          <p className="kl-field-error">{errors.identifier.message}</p>
+                        )}
+                      </motion.div>
+
+                      <motion.div className="kl-field" {...fieldAnimProps(2)}>
+                        <label className="kl-label" htmlFor="password">
+                          Password
+                        </label>
+                        <div className="kl-control">
+                          <svg
+                            className="kl-control__icon"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect x="3" y="11" width="18" height="11" rx="2" />
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                          </svg>
+                          <input
+                            id="password"
+                            className="kl-input"
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="current-password"
+                            placeholder="Enter your password"
+                            {...register('password')}
+                          />
+                          <button
+                            className="kl-reveal"
+                            type="button"
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                            aria-pressed={showPassword}
+                            aria-controls="password"
+                            onClick={() => setShowPassword((prev) => !prev)}
+                          >
+                            {showPassword ? (
+                              <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+                                <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                                <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                                <path d="m2 2 20 20" />
+                              </svg>
+                            ) : (
+                              <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
+                                <circle cx="12" cy="12" r="3" />
+                              </svg>
+                            )}
+                          </button>
+                        </div>
+                        {errors.password?.message && (
+                          <p className="kl-field-error">{errors.password.message}</p>
+                        )}
+                      </motion.div>
+
+                      <motion.div className="kl-row" {...fieldAnimProps(3)}>
+                        <label className="kl-check">
+                          <input type="checkbox" name="remember" defaultChecked />
+                          <span className="kl-check__box" aria-hidden="true">
+                            <svg
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="3"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                          </span>
+                          <span className="kl-check__text">Remember me</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="kl-link-strong"
+                          onClick={() => {
+                            setError('');
+                            setInfo(
+                              'To reset an owner password, update it inside Shop Settings or re-run the secure bootstrap script: npm run bootstrap:owner.',
+                            );
+                          }}
+                        >
+                          Forgot password?
+                        </button>
+                      </motion.div>
+
+                      <motion.div className="kl-cta-slot" {...fieldAnimProps(4)}>
+                        <button className="kl-cta" type="submit" disabled={isSubmitting}>
+                          {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                          {isSubmitting ? 'Signing in...' : 'Sign In'}
+                        </button>
+                      </motion.div>
+                    </form>
+
+                    <p className="kl-switch">
+                      Need the initial owner account? Run{' '}
+                      <code className="kl-bootstrap-code">npm run bootstrap:owner</code>
+                    </p>
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="register-view"
+                    custom={switchDirection}
+                    variants={reduceMotion ? undefined : LIQUID_CARD_VARIANTS}
+                    initial={reduceMotion ? false : 'enter'}
+                    animate="center"
+                    exit={reduceMotion ? undefined : 'exit'}
+                    className="will-change-transform"
                   >
-                    Forgot password?
-                  </button>
-                </div>
+                    <form
+                      className="kl-form"
+                      onSubmit={registerForm.handleSubmit(onRegisterSubmit)}
+                      noValidate
+                    >
+                      {error && (
+                        <div className="kl-alert kl-alert--error" role="alert">
+                          {error}
+                        </div>
+                      )}
 
-                <div className="kl-cta-slot">
-                  <button className="kl-cta" type="submit" disabled={isSubmitting}>
-                    {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                    {isSubmitting ? 'Signing in...' : 'Sign In'}
-                  </button>
-                </div>
-              </form>
+                      <motion.div className="kl-grid-2" {...fieldAnimProps(0)}>
+                        <div className="kl-field">
+                          <label className="kl-label" htmlFor="reg-owner-name">
+                            Owner Name
+                          </label>
+                          <div className="kl-control">
+                            <svg
+                              className="kl-control__icon"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="8" r="4" />
+                              <path d="M20 21a8 8 0 0 0-16 0" />
+                            </svg>
+                            <input
+                              id="reg-owner-name"
+                              className="kl-input"
+                              type="text"
+                              autoComplete="name"
+                              placeholder="Soumik Biswas"
+                              {...registerForm.register('ownerName')}
+                            />
+                          </div>
+                          {registerForm.formState.errors.ownerName?.message && (
+                            <p className="kl-field-error">
+                              {registerForm.formState.errors.ownerName.message}
+                            </p>
+                          )}
+                        </div>
 
-              <p className="kl-switch">
-                Need the initial owner account? Run{' '}
-                <code className="kl-bootstrap-code">npm run bootstrap:owner</code>
-              </p>
+                        <div className="kl-field">
+                          <label className="kl-label" htmlFor="reg-shop-name">
+                            Shop Name
+                          </label>
+                          <div className="kl-control">
+                            <svg
+                              className="kl-control__icon"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7" />
+                              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                              <path d="M2 7h20" />
+                            </svg>
+                            <input
+                              id="reg-shop-name"
+                              className="kl-input"
+                              type="text"
+                              autoComplete="organization"
+                              placeholder="Hairmo Studio"
+                              {...registerForm.register('shopName')}
+                            />
+                          </div>
+                          {registerForm.formState.errors.shopName?.message && (
+                            <p className="kl-field-error">
+                              {registerForm.formState.errors.shopName.message}
+                            </p>
+                          )}
+                        </div>
+                      </motion.div>
+
+                      <motion.div className="kl-grid-2" {...fieldAnimProps(1)}>
+                        <div className="kl-field">
+                          <label className="kl-label" htmlFor="reg-phone">
+                            Phone Number
+                          </label>
+                          <div className="kl-control">
+                            <svg
+                              className="kl-control__icon"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+                            </svg>
+                            <input
+                              id="reg-phone"
+                              className="kl-input"
+                              type="tel"
+                              autoComplete="tel"
+                              placeholder="+919876543210"
+                              {...registerForm.register('phone')}
+                            />
+                          </div>
+                          {registerForm.formState.errors.phone?.message && (
+                            <p className="kl-field-error">
+                              {registerForm.formState.errors.phone.message}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="kl-field">
+                          <label className="kl-label" htmlFor="reg-email">
+                            Email Address
+                          </label>
+                          <div className="kl-control">
+                            <svg
+                              className="kl-control__icon"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="2" y="4" width="20" height="16" rx="2" />
+                              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                            </svg>
+                            <input
+                              id="reg-email"
+                              className="kl-input"
+                              type="email"
+                              autoComplete="email"
+                              placeholder="you@yourshop.com"
+                              {...registerForm.register('email')}
+                            />
+                          </div>
+                          {registerForm.formState.errors.email?.message && (
+                            <p className="kl-field-error">
+                              {registerForm.formState.errors.email.message}
+                            </p>
+                          )}
+                        </div>
+                      </motion.div>
+
+                      <motion.div className="kl-grid-2" {...fieldAnimProps(2)}>
+                        <div className="kl-field">
+                          <label className="kl-label" htmlFor="reg-password">
+                            Password
+                          </label>
+                          <div className="kl-control">
+                            <svg
+                              className="kl-control__icon"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="3" y="11" width="18" height="11" rx="2" />
+                              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                            </svg>
+                            <input
+                              id="reg-password"
+                              className="kl-input"
+                              type={showRegisterPassword ? 'text' : 'password'}
+                              autoComplete="new-password"
+                              placeholder="Create password"
+                              {...registerForm.register('password')}
+                            />
+                            <button
+                              className="kl-reveal"
+                              type="button"
+                              aria-label={showRegisterPassword ? 'Hide password' : 'Show password'}
+                              aria-pressed={showRegisterPassword}
+                              aria-controls="reg-password"
+                              onClick={() => setShowRegisterPassword((prev) => !prev)}
+                            >
+                              {showRegisterPassword ? (
+                                <svg
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+                                  <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                                  <path d="m2 2 20 20" />
+                                </svg>
+                              ) : (
+                                <svg
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
+                                  <circle cx="12" cy="12" r="3" />
+                                </svg>
+                              )}
+                            </button>
+                          </div>
+                          {registerForm.formState.errors.password?.message && (
+                            <p className="kl-field-error">
+                              {registerForm.formState.errors.password.message}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="kl-field">
+                          <label className="kl-label" htmlFor="reg-confirm-password">
+                            Confirm Password
+                          </label>
+                          <div className="kl-control">
+                            <svg
+                              className="kl-control__icon"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+                              <path d="m9 12 2 2 4-4" />
+                            </svg>
+                            <input
+                              id="reg-confirm-password"
+                              className="kl-input"
+                              type={showRegisterPassword ? 'text' : 'password'}
+                              autoComplete="new-password"
+                              placeholder="Confirm password"
+                              {...registerForm.register('confirmPassword')}
+                            />
+                          </div>
+                          {registerForm.formState.errors.confirmPassword?.message && (
+                            <p className="kl-field-error">
+                              {registerForm.formState.errors.confirmPassword.message}
+                            </p>
+                          )}
+                        </div>
+                      </motion.div>
+
+                      <motion.p className="kl-hint" {...fieldAnimProps(3)}>
+                        Min 8 characters with uppercase, lowercase, and a number.
+                      </motion.p>
+
+                      <motion.div className="kl-cta-slot" {...fieldAnimProps(4)}>
+                        <button
+                          className="kl-cta"
+                          type="submit"
+                          disabled={registerForm.formState.isSubmitting}
+                        >
+                          {registerForm.formState.isSubmitting && (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          )}
+                          {registerForm.formState.isSubmitting
+                            ? 'Creating account...'
+                            : 'Create Shop Account'}
+                        </button>
+                      </motion.div>
+                    </form>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+                </div>
+              </motion.div>
+
+              {/* Frosted Liquid Glass Login / Register Pill Switcher */}
+              <div className="kl-mode-wrap">
+                <div
+                  ref={pillRef}
+                  className="kl-mode-pill"
+                  role="tablist"
+                  aria-label="Authentication mode"
+                  onPointerMove={handlePillPointerMove}
+                  onPointerLeave={() => setHoveredMode(null)}
+                >
+                  <span className="kl-mode-glow" aria-hidden="true" />
+                  {(['login', 'register'] as const).map((mode) => {
+                    const active = authMode === mode;
+                    const hovered = hoveredMode === mode && !active;
+                    return (
+                      <motion.button
+                        key={mode}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        whileTap={reduceMotion ? undefined : { scale: 0.96 }}
+                        className={`kl-mode-btn${active ? ' is-active' : ''}`}
+                        onPointerEnter={() => setHoveredMode(mode)}
+                        onFocus={() => setHoveredMode(mode)}
+                        onBlur={() => setHoveredMode(null)}
+                        onClick={() => switchMode(mode)}
+                      >
+                        {hovered && !reduceMotion && (
+                          <motion.span
+                            layoutId="kl-auth-mode-hover"
+                            className="kl-mode-hover-halo"
+                            transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.6 }}
+                          />
+                        )}
+                        {active && (
+                          <motion.span
+                            layoutId="kl-auth-mode-thumb"
+                            className="kl-mode-thumb"
+                            transition={reduceMotion ? { duration: 0 } : LIQUID_THUMB_SPRING}
+                          >
+                            {!reduceMotion && (
+                              <motion.span
+                                key={authMode}
+                                aria-hidden="true"
+                                className="kl-mode-thumb__sheen"
+                                initial={{ x: '-120%', opacity: 0.95 }}
+                                animate={{ x: '120%', opacity: 0 }}
+                                transition={{ duration: 0.58, ease: EASE_OUT }}
+                              />
+                            )}
+                          </motion.span>
+                        )}
+                        <span className="kl-mode-label">
+                          {mode === 'login' ? 'Login' : 'Register'}
+                        </span>
+                      </motion.button>
+                    );
+                  })}
+                </div>
+              </div>
             </section>
           </div>
 
@@ -675,6 +1217,16 @@ export function LoginPage() {
               •
             </span>
             <span>Secure JWT Auth</span>
+            <span className="kl-auth__foot-dot" aria-hidden="true">
+              •
+            </span>
+            <button
+              type="button"
+              onClick={openCookiePreferences}
+              className="cursor-pointer border-0 bg-transparent p-0 text-inherit transition-colors hover:text-[#030712] hover:underline"
+            >
+              Cookie Settings
+            </button>
           </footer>
         </main>
       </div>

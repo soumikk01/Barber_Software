@@ -6,10 +6,12 @@ import { LoginPage } from '@/pages/login-page';
 import { Role, UserStatus } from '@barber-pos/shared';
 
 const mockLogin = vi.fn();
+const mockRegisterOwner = vi.fn();
 
 vi.mock('@/stores/auth-context', () => ({
   useAuth: () => ({
     login: mockLogin,
+    registerOwner: mockRegisterOwner,
     isAuthenticated: false,
     isLoading: false,
     user: null,
@@ -19,6 +21,7 @@ vi.mock('@/stores/auth-context', () => ({
 describe('LoginPage', () => {
   beforeEach(() => {
     mockLogin.mockReset();
+    mockRegisterOwner.mockReset();
   });
 
   it('shows validation errors when submitting empty fields', async () => {
@@ -92,5 +95,50 @@ describe('LoginPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /hide password/i }));
     expect(passwordInput).toHaveAttribute('type', 'password');
+  });
+
+  it('switches to register form via pill switcher, validates, and calls registerOwner', async () => {
+    mockRegisterOwner.mockResolvedValue({
+      id: 'owner-2',
+      fullName: 'Soumik Biswas',
+      email: 'soumik@hairmo.in',
+      phone: '+919876543210',
+      role: Role.OWNER,
+      permissions: [],
+      status: UserStatus.ACTIVE,
+    });
+
+    render(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole('tab', { name: /register/i }));
+    expect(await screen.findByText(/Create your shop/i)).toBeInTheDocument();
+
+    const createBtn = await screen.findByRole('button', { name: /create shop account/i });
+    await userEvent.click(createBtn);
+    expect(await screen.findByText(/Owner name must be at least 2 characters/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Shop name must be at least 2 characters/i)).toBeInTheDocument();
+    expect(mockRegisterOwner).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getByLabelText(/owner name/i), 'Soumik Biswas');
+    await userEvent.type(screen.getByLabelText(/shop name/i), 'Hairmo Studio');
+    await userEvent.type(screen.getByLabelText(/phone number/i), '+919876543210');
+    await userEvent.type(screen.getByLabelText(/email address/i), 'soumik@hairmo.in');
+    await userEvent.type(screen.getByLabelText(/^password$/i), 'StrongPass1');
+    await userEvent.type(screen.getByLabelText(/confirm password/i), 'StrongPass1');
+    await userEvent.click(createBtn);
+
+    await waitFor(() => {
+      expect(mockRegisterOwner).toHaveBeenCalledWith({
+        ownerName: 'Soumik Biswas',
+        shopName: 'Hairmo Studio',
+        phone: '+919876543210',
+        email: 'soumik@hairmo.in',
+        password: 'StrongPass1',
+      });
+    });
   });
 });

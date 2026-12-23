@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Role } from '@barber-pos/shared';
 import { AuthProvider } from '@/stores/auth-context';
+import { CookieConsentBanner } from '@/components/cookie-consent-banner';
 import { ProtectedRoute } from '@/routes/protected-route';
 import { OwnerLayout } from '@/layouts/owner-layout';
 import { LoginPage } from '@/pages/login-page';
@@ -73,6 +74,7 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
           <AppRoutes />
+          <CookieConsentBanner />
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>
