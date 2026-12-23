@@ -230,6 +230,10 @@
   color: #ffc15d;
 }
 
+.kl-logo--pending {
+  opacity: 0;
+}
+
 .kl-hero__title {
   margin: 0;
   max-width: var(--measure);

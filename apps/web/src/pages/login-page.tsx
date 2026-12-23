@@ -7,6 +7,10 @@ import { Loader2 } from 'lucide-react';
 import { Role } from '@barber-pos/shared';
 import { useAuth } from '@/stores/auth-context';
 import { TensilLogoSvg } from '@/components/brand/tensil-logo';
+import {
+  canRunLogoIntro,
+  LogoIntroOverlay,
+} from '@/components/brand/logo-intro-overlay';
 import './login-page.css';
 
 const loginSchema = z.object({
@@ -48,6 +52,10 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const rootRef = useRef<HTMLDivElement>(null);
+  const playedIntroRef = useRef(canRunLogoIntro());
+  const [introActive, setIntroActive] = useState(() => playedIntroRef.current);
+  const [contentReady, setContentReady] = useState(() => !playedIntroRef.current);
+  const [logoVisible, setLogoVisible] = useState(() => !playedIntroRef.current);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -61,18 +69,28 @@ export function LoginPage() {
     resolver: zodResolver(loginSchema),
   });
 
-  // Keylight WAAPI master entrance timeline (runs once on mount when motion is allowed)
+  // Hold page content behind pre-roll class while centered logo splash plays
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const canAnimate =
-      typeof HTMLElement !== 'undefined' &&
-      typeof HTMLElement.prototype.animate === 'function' &&
-      !(
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      );
-    if (!canAnimate) return;
+    if (introActive && !contentReady) {
+      root.classList.add('kl-entering');
+    }
+  }, [introActive, contentReady]);
+
+  // Keylight WAAPI master entrance timeline (runs once content is released after logo landing)
+  useEffect(() => {
+    if (!contentReady) return;
+    const root = rootRef.current;
+    if (!root) return;
+    const canAnimate = canRunLogoIntro();
+    if (!canAnimate) {
+      root.classList.remove('kl-entering');
+      return;
+    }
+
+    const skipLogoAnim = playedIntroRef.current;
+    const offsetDelay = (ms: number) => (skipLogoAnim ? Math.max(0, ms - 140) : ms);
 
     root.classList.add('kl-entering');
     let cancelled = false;
@@ -202,53 +220,57 @@ export function LoginPage() {
           play(el, [{ opacity: 0 }, { opacity: 1 }], t, dur, SOFT);
         };
 
-        // 01 Brand signature
-        SETTLE($('.kl-logo__mark'), 0, 0, 760, 0.86);
-        const wordmark = $('.kl-logo__word');
-        if (inView(wordmark)) {
-          play(
-            wordmark,
-            [
-              { opacity: 1, clipPath: 'inset(-30% 100% -30% 0)', transform: `translate3d(${-d(8)}px,0,0)` },
-              { opacity: 1, clipPath: 'inset(-30% -6% -30% 0)', transform: 'none' },
-            ],
-            90,
-            860,
-            EXPO,
-          );
+        // 01 Brand signature (skipped when the centered logo splash flew directly into .kl-logo)
+        if (!skipLogoAnim) {
+          SETTLE($('.kl-logo__mark'), 0, 0, 760, 0.86);
+          const wordmark = $('.kl-logo__word');
+          if (inView(wordmark)) {
+            play(
+              wordmark,
+              [
+                { opacity: 1, clipPath: 'inset(-30% 100% -30% 0)', transform: `translate3d(${-d(8)}px,0,0)` },
+                { opacity: 1, clipPath: 'inset(-30% -6% -30% 0)', transform: 'none' },
+              ],
+              90,
+              860,
+              EXPO,
+            );
+          }
         }
 
         // 02 Statement & greeting
-        RISE($('.kl-hero__title'), 160);
-        RISE($('.kl-panel__title'), 320, 860);
-        SETTLE($('.kl-panel__sub'), 430, 8, 600);
-        SETTLE($('.kl-passkey-slot'), 500, 10, 680, 0.985);
+        RISE($('.kl-hero__title'), offsetDelay(160));
+        RISE($('.kl-panel__title'), offsetDelay(320), 860);
+        SETTLE($('.kl-panel__sub'), offsetDelay(430), 8, 600);
+        SETTLE($('.kl-passkey-slot'), offsetDelay(500), 10, 680, 0.985);
 
         const orTop = $('.kl-or--top');
-        DRAWN(orTop, '::before', 560, 'right center');
-        DRAWN(orTop, '::after', 560, 'left center');
-        PRESENCE($('.kl-or--top span'), 600, 480);
+        DRAWN(orTop, '::before', offsetDelay(560), 'right center');
+        DRAWN(orTop, '::after', offsetDelay(560), 'left center');
+        PRESENCE($('.kl-or--top span'), offsetDelay(600), 480);
 
         // 03 Hero copy & form rows
-        SETTLE($('.kl-hero__copy'), 470, 12, 720);
-        $$('.kl-form .kl-field, .kl-form .kl-row').forEach((el, i) => SETTLE(el, 620 + i * 70, 10, 620));
-        SETTLE($('.kl-cta-slot'), 840, 10, 680, 0.985);
+        SETTLE($('.kl-hero__copy'), offsetDelay(470), 12, 720);
+        $$('.kl-form .kl-field, .kl-form .kl-row').forEach((el, i) =>
+          SETTLE(el, offsetDelay(620 + i * 70), 10, 620),
+        );
+        SETTLE($('.kl-cta-slot'), offsetDelay(840), 10, 680, 0.985);
 
         // 04 Glass testimonials lift in left -> right
         $$('.kl-card')
           .filter(inView)
           .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
-          .forEach((c, i) => LIFT(c, 620 + i * 90));
+          .forEach((c, i) => LIFT(c, offsetDelay(620 + i * 90)));
 
         // 05 Quiet footer & trusted-by details
         const rule = $('.kl-trust__rule');
-        DRAWN(rule, '::before', 940, 'right center');
-        DRAWN(rule, '::after', 940, 'left center');
-        PRESENCE($('.kl-trust__label'), 1000);
-        PRESENCE($('.kl-switch'), 1020);
-        $$('.kl-marks__row').forEach((el, i) => PRESENCE(el, 1080 + i * 80, 600));
-        PRESENCE($('.kl-auth__foot'), 1140, 480);
-        PRESENCE($('.kl-legal'), 1200, 520);
+        DRAWN(rule, '::before', offsetDelay(940), 'right center');
+        DRAWN(rule, '::after', offsetDelay(940), 'left center');
+        PRESENCE($('.kl-trust__label'), offsetDelay(1000));
+        PRESENCE($('.kl-switch'), offsetDelay(1020));
+        $$('.kl-marks__row').forEach((el, i) => PRESENCE(el, offsetDelay(1080 + i * 80), 600));
+        PRESENCE($('.kl-auth__foot'), offsetDelay(1140), 480);
+        PRESENCE($('.kl-legal'), offsetDelay(1200), 520);
 
         root.classList.remove('kl-entering');
 
@@ -280,7 +302,7 @@ export function LoginPage() {
       restores.forEach((fn) => fn());
       root.classList.remove('kl-entering');
     };
-  }, []);
+  }, [contentReady]);
 
   if (isAuthenticated && user?.role === Role.OWNER) {
     const dest =
@@ -295,7 +317,7 @@ export function LoginPage() {
     try {
       const signedIn = await login(values.identifier, values.password);
       if (signedIn.role === Role.OWNER) {
-        navigate('/owner/dashboard', { replace: true });
+        navigate('/owner/dashboard', { replace: true, state: { fromLogin: true } });
       } else {
         setError(
           'This portal is for Shop Owners. The Employee Billing POS interface is planned for Stage 2.',
@@ -312,7 +334,11 @@ export function LoginPage() {
         {/* ============================ BRAND PANEL ============================ */}
         <aside className="kl-brand" aria-label="About Tensil POS">
           <div className="kl-brand__inset kl-brand__top">
-            <div className="kl-logo" aria-label="Tensil POS">
+            <div
+              className={`kl-logo${logoVisible ? '' : ' kl-logo--pending'}`}
+              data-tensil-logo-target="login"
+              aria-label="Tensil POS"
+            >
               <span className="kl-logo__mark kl-logo__mark--tensil" aria-hidden="true">
                 <TensilLogoSvg className="kl-logo__svg" />
               </span>
@@ -652,6 +678,21 @@ export function LoginPage() {
           </footer>
         </main>
       </div>
+
+      {introActive && (
+        <LogoIntroOverlay
+          mode="login"
+          targetSelector='[data-tensil-logo-target="login"]'
+          subtitle="Owner Admin Portal"
+          onLandingStart={() => setContentReady(true)}
+          onLogoLanded={() => setLogoVisible(true)}
+          onComplete={() => {
+            setLogoVisible(true);
+            setContentReady(true);
+            setIntroActive(false);
+          }}
+        />
+      )}
     </div>
   );
 }
