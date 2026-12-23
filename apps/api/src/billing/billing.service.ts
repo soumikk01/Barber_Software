@@ -8,6 +8,7 @@ import {
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, FilterQuery, Model, Types } from 'mongoose';
 import {
+  EmployeeDashboardResponse,
   PaymentMethod,
   PaymentType,
   Permission,
@@ -22,6 +23,9 @@ import {
   calculateLineTotals,
   formatINR,
   getIndianFinancialYear,
+  getIstDateParts,
+  istEndOfDay,
+  istStartOfDay,
   parseIstDateString,
 } from '@barber-pos/shared';
 import { Sale, SaleDocument, SaleItemSnapshotSubdoc } from './schemas/sale.schema';
@@ -153,6 +157,95 @@ export class BillingService {
       page,
       limit,
     );
+  }
+
+  async getMyDashboard(actor: RequestUser): Promise<EmployeeDashboardResponse> {
+    const now = new Date();
+    const today = getIstDateParts(now);
+    const todayFrom = istStartOfDay(today.year, today.month, today.day);
+    const todayTo = istEndOfDay(today.year, today.month, today.day);
+    const employeeObjectId = new Types.ObjectId(actor.id);
+
+    const [statsAgg, itemAgg, recentDocs] = await Promise.all([
+      this.saleModel
+        .aggregate([
+          {
+            $match: {
+              employeeId: employeeObjectId,
+              status: SaleStatus.COMPLETED,
+              createdAt: { $gte: todayFrom, $lte: todayTo },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              todaySalesPaise: { $sum: '$grandTotalPaise' },
+              todayCompletedBills: { $sum: 1 },
+              customerKeys: {
+                $addToSet: {
+                  $cond: [
+                    { $ifNull: ['$customerId', false] },
+                    { $toString: '$customerId' },
+                    { $concat: ['walkin:', { $toString: '$_id' }] },
+                  ],
+                },
+              },
+            },
+          },
+        ])
+        .exec(),
+      this.saleModel
+        .aggregate([
+          {
+            $match: {
+              employeeId: employeeObjectId,
+              status: SaleStatus.COMPLETED,
+              createdAt: { $gte: todayFrom, $lte: todayTo },
+            },
+          },
+          { $unwind: '$items' },
+          {
+            $group: {
+              _id: '$items.itemType',
+              quantity: { $sum: '$items.quantity' },
+            },
+          },
+        ])
+        .exec(),
+      this.saleModel
+        .find({ employeeId: employeeObjectId })
+        .sort({ createdAt: -1 })
+        .limit(8)
+        .lean(),
+    ]);
+
+    const statRow = statsAgg[0] as
+      | {
+          todaySalesPaise?: number;
+          todayCompletedBills?: number;
+          customerKeys?: string[];
+        }
+      | undefined;
+
+    let servicesSoldToday = 0;
+    let productsSoldToday = 0;
+    for (const row of itemAgg as Array<{ _id: SaleItemType; quantity: number }>) {
+      if (row._id === SaleItemType.SERVICE) servicesSoldToday = row.quantity ?? 0;
+      if (row._id === SaleItemType.PRODUCT) productsSoldToday = row.quantity ?? 0;
+    }
+
+    return {
+      generatedAt: now.toISOString(),
+      timezone: 'Asia/Kolkata',
+      summary: {
+        todaySalesPaise: statRow?.todaySalesPaise ?? 0,
+        todayCompletedBills: statRow?.todayCompletedBills ?? 0,
+        customersServedToday: statRow?.customerKeys?.length ?? 0,
+        servicesSoldToday,
+        productsSoldToday,
+      },
+      recentTransactions: recentDocs.map((doc) => this.toResponse(doc)),
+    };
   }
 
   async createSale(dto: CreateSaleDto, actor: RequestUser, ipAddress?: string) {

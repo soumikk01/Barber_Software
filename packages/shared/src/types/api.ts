@@ -364,3 +364,16 @@ export interface DashboardResponse {
   }>;
   recentTransactions: SaleRecord[];
 }
+
+export interface EmployeeDashboardResponse {
+  generatedAt: string;
+  timezone: 'Asia/Kolkata';
+  summary: {
+    todaySalesPaise: number;
+    todayCompletedBills: number;
+    customersServedToday: number;
+    servicesSoldToday: number;
+    productsSoldToday: number;
+  };
+  recentTransactions: SaleRecord[];
+}

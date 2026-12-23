@@ -17,7 +17,9 @@ export function configureApp(app: INestApplication): INestApplication {
   app.use(json({ limit: '2mb' }));
   app.use(urlencoded({ extended: true, limit: '2mb' }));
 
-  const frontendOrigins = (configService.get<string>('FRONTEND_URL') ?? 'http://localhost:5173')
+  const frontendOrigins = (
+    configService.get<string>('FRONTEND_URL') ?? 'http://localhost:5173,http://localhost:5174'
+  )
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);

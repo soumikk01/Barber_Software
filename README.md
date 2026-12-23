@@ -125,10 +125,36 @@ Deploy as **two separate Vercel projects** pointing to the same GitHub repositor
 
 ---
 
-## Future Employee Billing POS (Stage 2 Readiness)
+## Future Employee Billing POS (Phase 2 — `apps/employee-pwa`)
 
-The backend already supports the complete future Employee POS workflow:
-- Employee authentication & RBAC permission guards (`CREATE_BILLS`, `APPLY_DISCOUNTS`, `VIEW_OWN_BILLS`, etc.)
-- Barcode lookup endpoint: `GET /api/v1/products/barcode/:code` (returns `PRODUCT_NOT_FOUND` with the scanned barcode so authorized users can register unknown items)
-- Transaction-safe billing endpoint: `POST /api/v1/billing` (idempotency keys, mixed service/product carts, split payments, atomic stock deduction, atomic invoice counter)
-- Printable receipt & WhatsApp share payload: `GET /api/v1/billing/:id/receipt` (uses swappable `ReceiptNotificationProvider` defaulting to free `https://wa.me/` links)
+The **Employee POS Progressive Web App** (`apps/employee-pwa`) is built with React + TypeScript + Vite + `vite-plugin-pwa`, Zustand, TanStack Query, Axios, `@zxing/browser` (plus native `BarcodeDetector`), and paginated A5 `jsPDF` receipts.
+
+### Local Development
+```bash
+cp apps/employee-pwa/.env.example apps/employee-pwa/.env
+npm run dev:employee
+```
+- Employee POS PWA: `http://localhost:5174`
+- Ensure `apps/api/.env` includes both frontend origins:
+  ```env
+  FRONTEND_URL=http://localhost:5173,http://localhost:5174
+  ```
+
+### Vercel Deployment (`pos.yourdomain.com`)
+Deploy as a **third separate Vercel project** pointing to the same repository:
+- **Root Directory:** `apps/employee-pwa`
+- **Config File:** `apps/employee-pwa/vercel.json` (SPA fallback, `no-cache` headers for `/sw.js`, `/registerSW.js`, and `/manifest.webmanifest`)
+- **Required Env Var:**
+  ```env
+  VITE_API_BASE_URL=https://api.yourdomain.com/api/v1
+  ```
+- Update the backend API project's `FRONTEND_URL` to include both domains:
+  ```env
+  FRONTEND_URL=https://admin.yourdomain.com,https://pos.yourdomain.com
+  ```
+
+### Key Safety & PWA Guarantees
+- **No cached API data:** Service worker uses `NetworkOnly` for `/api/` routes and excludes `/api` from `navigateFallback`.
+- **Safe online billing:** Going offline shows a banner, keeps the unsaved cart in `localStorage`, disables checkout/payment confirmation, and refreshes catalog/stock automatically on reconnect.
+- **Idempotent checkout:** Stable per-cart `idempotencyKey` prevents duplicate bills on double-tap or retries.
+- **Android Chrome install:** Open `https://pos.yourdomain.com` in Chrome → tap **Install Barber POS** (from Profile) or browser menu **Add to Home screen**.

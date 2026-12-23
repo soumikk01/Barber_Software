@@ -369,6 +369,20 @@ describe('Full Shop Lifecycle, Concurrency, RBAC & Reports (e2e)', () => {
     expect(dash.body.data.summary.totalBills).toBe(3); // b1 + b2 + concurrent winner
     expect(dash.body.data.summary.todayRevenuePaise.value).toBe(180000); // 45000 + 45000 + 90000
 
+    // Employee can access their personal dashboard (NOT the owner reports dashboard)
+    await request(server)
+      .get('/api/v1/reports/dashboard')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .expect(403);
+
+    const empDash = await request(server)
+      .get('/api/v1/billing/my-dashboard')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .expect(200);
+    expect(empDash.body.data.timezone).toBe('Asia/Kolkata');
+    expect(typeof empDash.body.data.summary.todaySalesPaise).toBe('number');
+    expect(Array.isArray(empDash.body.data.recentTransactions)).toBe(true);
+
     // Deactivating employee blocks future access
     await request(server)
       .patch(`/api/v1/employees/${employeeId}/status`)

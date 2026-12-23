@@ -30,6 +30,13 @@ export class BillingController {
     return this.billingService.createSale(dto, actor, req.ip);
   }
 
+  @Get('my-dashboard')
+  @RequirePermissions(Permission.VIEW_OWN_BILLS)
+  @ApiOperation({ summary: "Get authenticated employee's real-time today stats (Asia/Kolkata)" })
+  getMyDashboard(@CurrentUser() actor: RequestUser) {
+    return this.billingService.getMyDashboard(actor);
+  }
+
   @Get(':id')
   @RequirePermissions(Permission.VIEW_OWN_BILLS)
   @ApiOperation({ summary: 'Get invoice details and payment records' })
