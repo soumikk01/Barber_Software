@@ -14,6 +14,7 @@ async function getServerlessApp(): Promise<Express> {
 
   const expressApp = express();
   const nestApp = await NestFactory.create(AppModule, new ExpressAdapter(expressApp), {
+    bodyParser: false,
     logger: ['error', 'warn', 'log'],
   });
 

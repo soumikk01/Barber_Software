@@ -6,6 +6,7 @@ import { configureApp } from './app.factory';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
+    bodyParser: false,
     logger: ['error', 'warn', 'log'],
   });
 

@@ -9,7 +9,7 @@ import {
 } from '@barber-pos/shared';
 import { formatINR } from './utils';
 
-interface ReceiptShopInfo {
+export interface ReceiptShopInfo {
   shopName: string;
   logoUrl?: string;
   address?: string;
@@ -35,6 +35,25 @@ function formatSaleType(type: SaleType): string {
     default:
       return type;
   }
+}
+
+/**
+ * Ensures `neededHeight` mm fit on the current page before drawing; otherwise
+ * adds a new page and returns `topMargin`.
+ */
+function ensurePageSpace(
+  doc: jsPDF,
+  currentY: number,
+  neededHeight: number,
+  topMargin = 16,
+  bottomMargin = 14,
+): number {
+  const pageHeight = doc.internal.pageSize.getHeight();
+  if (currentY + neededHeight > pageHeight - bottomMargin) {
+    doc.addPage();
+    return topMargin;
+  }
+  return currentY;
 }
 
 /**
@@ -65,7 +84,10 @@ function loadLogoPngDataUrl(url?: string): Promise<string | null> {
     img.onload = () => {
       try {
         const size = 160;
-        const scale = Math.min(1, size / Math.max(img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1));
+        const scale = Math.min(
+          1,
+          size / Math.max(img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1),
+        );
         const width = Math.max(1, Math.round((img.naturalWidth || img.width || size) * scale));
         const height = Math.max(1, Math.round((img.naturalHeight || img.height || size) * scale));
         const canvas = document.createElement('canvas');
@@ -89,15 +111,18 @@ function loadLogoPngDataUrl(url?: string): Promise<string | null> {
   });
 }
 
-export async function downloadReceiptPdf(
+export async function buildReceiptPdf(
   shop: ReceiptShopInfo,
   sale: SaleRecord,
   dateLabel: string,
   payments?: PaymentRecord[],
-) {
+): Promise<jsPDF> {
   const doc = new jsPDF({ unit: 'mm', format: 'a5' });
   const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 14;
+  const topMargin = 16;
+  const bottomMargin = 14;
   const rightX = pageWidth - margin;
 
   const logoPng = await loadLogoPngDataUrl(shop.logoUrl);
@@ -201,7 +226,7 @@ export async function downloadReceiptPdf(
   doc.setDrawColor(232, 232, 232);
   doc.line(margin, y, rightX, y);
 
-  // Minimalist pure-white autoTable
+  // Minimalist pure-white autoTable (explicit top/bottom margins for multi-page tables)
   autoTable(doc, {
     startY: y + 4,
     theme: 'plain',
@@ -235,29 +260,45 @@ export async function downloadReceiptPdf(
       3: { halign: 'right' },
       4: { halign: 'right', fontStyle: 'bold' },
     },
-    margin: { left: margin, right: margin },
+    margin: { left: margin, right: margin, top: 14, bottom: 16 },
   });
 
-  const finalY =
-    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  const lastTableY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
   const labelX = 82;
+  const showDiscountRow = sale.discountPaise > 0;
+  const showTaxRow = sale.taxPaise > 0 || Boolean(shop.gstin);
 
+  // Exact vertical footprint for the right-side Totals block
+  const totalsRowCount = 1 + (showDiscountRow ? 1 : 0) + (showTaxRow ? 1 : 0);
+  const totalsHeight = totalsRowCount * 4.8 + 4 + 4;
+
+  // Ensure the Totals block (and Payment header) start cleanly on a page with enough room
+  const summaryStartY = ensurePageSpace(
+    doc,
+    lastTableY + 6,
+    Math.max(totalsHeight, 16),
+    topMargin,
+    bottomMargin,
+  );
+  const summaryStartPage = doc.getNumberOfPages();
+
+  // Right: Totals breakdown (stays intact on summaryStartPage)
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.2);
   doc.setTextColor(82, 82, 91);
 
-  let totY = finalY;
+  let totY = summaryStartY;
   doc.text('Subtotal', labelX, totY);
   doc.text(pdfMoney(sale.subtotalPaise), rightX, totY, { align: 'right' });
   totY += 4.8;
 
-  if (sale.discountPaise > 0) {
+  if (showDiscountRow) {
     doc.text('Discount', labelX, totY);
     doc.text(`- ${pdfMoney(sale.discountPaise)}`, rightX, totY, { align: 'right' });
     totY += 4.8;
   }
 
-  if (sale.taxPaise > 0 || Boolean(shop.gstin)) {
+  if (showTaxRow) {
     doc.text(shop.taxLabel ?? 'Tax', labelX, totY);
     doc.text(pdfMoney(sale.taxPaise), rightX, totY, { align: 'right' });
     totY += 4.8;
@@ -274,50 +315,103 @@ export async function downloadReceiptPdf(
   doc.text('Total Amount', labelX, totY);
   doc.text(pdfMoney(sale.grandTotalPaise), rightX, totY, { align: 'right' });
 
-  // Payment summary on the left
+  // Left: Payment Ledger (flows safely onto subsequent pages if many entries exist)
+  let payY = summaryStartY;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.5);
   doc.setTextColor(113, 113, 122);
-  doc.text('PAYMENT', margin, finalY);
+  doc.text('PAYMENT', margin, payY);
+  payY += 4.2;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.6);
   doc.setTextColor(82, 82, 91);
-  let payY = finalY + 4.2;
+
   const ledgerLines =
     payments && payments.length > 0
       ? payments.map(
           (p) =>
-            `${p.type === 'REFUND' ? 'Refund' : 'Payment'} • ${PAYMENT_METHOD_LABELS[p.method]}: ${
-              p.type === 'REFUND' ? '- ' : ''
-            }${pdfMoney(p.amountPaise)}`,
+            `${p.type === 'REFUND' ? 'Refund' : 'Payment'} • ${PAYMENT_METHOD_LABELS[p.method]}${
+              p.reference ? ` (${p.reference})` : ''
+            }: ${p.type === 'REFUND' ? '- ' : ''}${pdfMoney(p.amountPaise)}`,
         )
       : sale.paymentSummary.map(
           (p) => `${PAYMENT_METHOD_LABELS[p.method]}: ${pdfMoney(p.amountPaise)}`,
         );
 
-  for (const line of ledgerLines) {
-    doc.text(line, margin, payY);
-    payY += 3.8;
+  for (const rawLine of ledgerLines) {
+    const wrapped = doc.splitTextToSize(rawLine, 62) as string[];
+    const entryHeight = wrapped.length * 3.8;
+    if (payY + entryHeight > pageHeight - bottomMargin) {
+      doc.addPage();
+      payY = topMargin;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(113, 113, 122);
+      doc.text('PAYMENT (CONT.)', margin, payY);
+      payY += 4.2;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(82, 82, 91);
+    }
+    doc.text(wrapped, margin, payY);
+    payY += entryHeight;
   }
 
-  const footerY = Math.max(totY, payY) + 10;
+  // Position footer below whichever column ended lowest on the final page
+  const afterSummaryY =
+    doc.getNumberOfPages() > summaryStartPage ? payY : Math.max(totY, payY);
+  doc.setPage(doc.getNumberOfPages());
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  const footerLines = shop.footerMessage
+    ? (doc.splitTextToSize(shop.footerMessage, pageWidth - margin * 2) as string[])
+    : [];
+  const footerTextHeight = footerLines.length > 0 ? footerLines.length * 3.6 + 1.5 : 0;
+  const footerHeight = 4 + footerTextHeight + 4;
+
+  const footerTopY = ensurePageSpace(doc, afterSummaryY + 8, footerHeight, topMargin, bottomMargin);
   doc.setDrawColor(236, 236, 236);
   doc.setLineWidth(0.25);
-  doc.line(margin, footerY - 4, rightX, footerY - 4);
+  doc.line(margin, footerTopY, rightX, footerTopY);
 
-  if (shop.footerMessage) {
+  let footY = footerTopY + 4.5;
+  if (footerLines.length > 0) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(82, 82, 91);
-    doc.text(shop.footerMessage, pageWidth / 2, footerY + 1, { align: 'center' });
+    doc.text(footerLines, pageWidth / 2, footY, { align: 'center' });
+    footY += footerLines.length * 3.6 + 1.5;
   }
   doc.setFontSize(6.8);
   doc.setTextColor(161, 161, 170);
-  doc.text('Computer-generated invoice • Currency: INR (Rs.)', pageWidth / 2, footerY + 5.5, {
+  doc.text('Computer-generated invoice • Currency: INR (Rs.)', pageWidth / 2, footY, {
     align: 'center',
   });
 
+  // Add subtle page numbering when the invoice spans multiple pages
+  const totalPages = doc.getNumberOfPages();
+  if (totalPages > 1) {
+    for (let pageNum = 1; pageNum <= totalPages; pageNum += 1) {
+      doc.setPage(pageNum);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.8);
+      doc.setTextColor(161, 161, 170);
+      doc.text(`Page ${pageNum} of ${totalPages}`, rightX, pageHeight - 7, { align: 'right' });
+    }
+  }
+
+  return doc;
+}
+
+export async function downloadReceiptPdf(
+  shop: ReceiptShopInfo,
+  sale: SaleRecord,
+  dateLabel: string,
+  payments?: PaymentRecord[],
+): Promise<void> {
+  const doc = await buildReceiptPdf(shop, sale, dateLabel, payments);
   doc.save(`${sale.invoiceNumber}.pdf`);
 }
 
