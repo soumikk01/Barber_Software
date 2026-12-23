@@ -16,11 +16,35 @@ describe('Auth & Session Security (e2e)', () => {
     await request(ctx.app.getHttpServer()).get('/api/v1/products').expect(401);
   });
 
-  it('does not expose any public owner registration endpoint', async () => {
-    await request(ctx.app.getHttpServer())
+  it('validates owner registration input, creates an owner session, and rejects duplicates', async () => {
+    const server = ctx.app.getHttpServer();
+
+    await request(server)
       .post('/api/v1/auth/register')
       .send({ email: 'hacker@example.com', password: 'Password1' })
-      .expect(404);
+      .expect(400);
+
+    const payload = {
+      ownerName: 'New Shop Owner',
+      shopName: 'Hairmo Test Studio',
+      phone: '+919876500099',
+      email: 'newowner@testsalon.com',
+      password: 'Password1',
+    };
+
+    const res = await request(server)
+      .post('/api/v1/auth/register')
+      .send(payload)
+      .expect(201);
+
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.accessToken).toBeTruthy();
+    expect(res.body.data.user.email).toBe(payload.email);
+    expect(res.body.data.user.passwordHash).toBeUndefined();
+    const cookies = res.headers['set-cookie'] as unknown as string[];
+    expect(cookies?.length).toBeGreaterThan(0);
+
+    await request(server).post('/api/v1/auth/register').send(payload).expect(409);
   });
 
   it('rejects invalid credentials', async () => {

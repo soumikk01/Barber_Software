@@ -9,9 +9,10 @@ import { AuthUser, UserStatus } from '@barber-pos/shared';
 import { UsersService } from '../users/users.service';
 import { UserDocument } from '../users/schemas/user.schema';
 import { AuditService } from '../audit/audit.service';
+import { ShopService } from '../shop/shop.service';
 import { RefreshSession, RefreshSessionDocument } from './schemas/refresh-session.schema';
 import { parseDurationToMs } from '../common/utils/helpers';
-import { ChangePasswordDto, LoginDto } from './dto/auth.dto';
+import { ChangePasswordDto, LoginDto, RegisterOwnerDto } from './dto/auth.dto';
 
 export interface RequestMeta {
   userAgent?: string;
@@ -38,6 +39,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly usersService: UsersService,
     private readonly auditService: AuditService,
+    private readonly shopService: ShopService,
     @InjectModel(RefreshSession.name)
     private readonly refreshSessionModel: Model<RefreshSessionDocument>,
   ) {
@@ -109,6 +111,56 @@ export class AuthService {
       action: 'AUTH_LOGIN',
       entityType: 'User',
       entityId: user._id.toString(),
+      ipAddress: meta.ipAddress,
+    });
+
+    return {
+      accessToken,
+      refreshToken,
+      refreshExpiresAt,
+      user: this.usersService.toPublicUser(user),
+    };
+  }
+
+  async register(dto: RegisterOwnerDto, meta: RequestMeta): Promise<AuthSessionResult> {
+    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const user = await this.usersService.createOwner({
+      fullName: dto.ownerName,
+      email: dto.email,
+      phone: dto.phone,
+      passwordHash,
+    });
+
+    const settings = await this.shopService.getOrCreateDocument();
+    settings.shopName = dto.shopName.trim();
+    settings.phone = user.phone;
+    settings.email = user.email;
+    await settings.save();
+
+    const familyId = crypto.randomUUID();
+    const accessToken = this.signAccessToken(user);
+    const refreshToken = this.signRefreshToken(user, familyId);
+    const refreshExpiresAt = new Date(Date.now() + this.refreshExpiryMs);
+
+    await this.refreshSessionModel.create({
+      userId: user._id,
+      tokenHash: this.hashToken(refreshToken),
+      familyId,
+      expiresAt: refreshExpiresAt,
+      userAgent: meta.userAgent,
+      ipAddress: meta.ipAddress,
+    });
+
+    await this.usersService.updateLastLogin(user._id.toString());
+
+    await this.auditService.log({
+      actorId: user._id.toString(),
+      actorName: user.fullName,
+      actorRole: user.role,
+      action: 'AUTH_OWNER_REGISTERED',
+      entityType: 'User',
+      entityId: user._id.toString(),
+      metadata: { shopName: settings.shopName },
       ipAddress: meta.ipAddress,
     });
 

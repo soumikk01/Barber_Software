@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Save } from 'lucide-react';
+import { ImageIcon, Save, Trash2, Upload } from 'lucide-react';
 import {
   ALL_PERMISSIONS,
   PERMISSION_LABELS,
@@ -23,10 +23,69 @@ import {
 
 type SettingsTab = 'shop' | 'invoice' | 'tax' | 'business';
 
+const MAX_LOGO_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_SVG_BYTES = 128 * 1024;
+const MAX_LOGO_DIMENSION = 256;
+
+function fileToLogoDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Please select a valid image file (PNG, JPG, WebP, or SVG).'));
+      return;
+    }
+    if (file.size > MAX_LOGO_FILE_BYTES) {
+      reject(new Error('Logo file is too large. Please choose an image smaller than 5 MB.'));
+      return;
+    }
+
+    if (file.type === 'image/svg+xml') {
+      if (file.size > MAX_SVG_BYTES) {
+        reject(new Error('SVG logo must be smaller than 128 KB.'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Failed to read SVG file.'));
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Could not decode the selected image.'));
+      img.onload = () => {
+        const scale = Math.min(
+          1,
+          MAX_LOGO_DIMENSION / Math.max(img.width || 1, img.height || 1),
+        );
+        const width = Math.max(1, Math.round((img.width || MAX_LOGO_DIMENSION) * scale));
+        const height = Math.max(1, Math.round((img.height || MAX_LOGO_DIMENSION) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Unable to process image in this browser.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const webpUrl = canvas.toDataURL('image/webp', 0.9);
+        resolve(webpUrl.startsWith('data:image/webp') ? webpUrl : canvas.toDataURL('image/png'));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function SettingsPage() {
   const qc = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<SettingsTab>('shop');
   const [form, setForm] = useState<ShopSettings | null>(null);
+  const [logoDirty, setLogoDirty] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const { data, isLoading, isError, error, refetch } = useQuery<ShopSettings>({
@@ -59,10 +118,32 @@ export function SettingsPage() {
     },
     onSuccess: (updated) => {
       setForm(updated);
+      setLogoDirty(false);
       void qc.invalidateQueries({ queryKey: ['shop-settings'] });
+      void qc.invalidateQueries({ queryKey: ['bill-receipt'] });
       setStatusMsg({ type: 'success', text: 'Shop settings saved successfully.' });
     },
     onError: (err) => setStatusMsg({ type: 'error', text: (err as Error).message }),
+  });
+
+  const logoMutation = useMutation({
+    mutationFn: (logoUrl: string) => api.patch<ShopSettings>('/settings', { logoUrl }),
+    onSuccess: (updated, submittedLogoUrl) => {
+      setForm((prev) => (prev ? { ...prev, logoUrl: updated.logoUrl ?? '' } : updated));
+      setLogoDirty(false);
+      void qc.invalidateQueries({ queryKey: ['shop-settings'] });
+      void qc.invalidateQueries({ queryKey: ['bill-receipt'] });
+      setStatusMsg({
+        type: 'success',
+        text: submittedLogoUrl
+          ? 'Shop logo saved! It now appears in the sidebar and on all invoices.'
+          : 'Shop logo removed.',
+      });
+    },
+    onError: (err) => {
+      setLogoDirty(true);
+      setStatusMsg({ type: 'error', text: (err as Error).message });
+    },
   });
 
   const toggleDefaultPerm = (perm: Permission) => {
@@ -76,6 +157,20 @@ export function SettingsPage() {
           : [...prev.defaultEmployeePermissions, perm],
       };
     });
+  };
+
+  const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setStatusMsg(null);
+    try {
+      const dataUrl = await fileToLogoDataUrl(file);
+      setForm((prev) => (prev ? { ...prev, logoUrl: dataUrl } : prev));
+      logoMutation.mutate(dataUrl);
+    } catch (err) {
+      setStatusMsg({ type: 'error', text: (err as Error).message });
+    }
   };
 
   if (isLoading || (!form && !isError)) return <Skeleton className="h-96" />;
@@ -143,6 +238,84 @@ export function SettingsPage() {
             <CardDescription>Displayed on printed invoices, PDF receipts, and WhatsApp shares.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 max-w-2xl">
+            <FormField
+              label="Shop Logo"
+              hint={
+                logoMutation.isPending
+                  ? 'Saving shop logo...'
+                  : logoDirty
+                    ? 'Logo URL changed — click Save Settings to apply.'
+                    : 'Upload PNG, JPG, WebP, or SVG (auto-saved immediately & shown on sidebar and invoices) or paste a direct image URL.'
+              }
+            >
+              <div className="flex flex-col gap-3 rounded-xl border border-border bg-canvas/70 p-3.5 sm:flex-row sm:items-center">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-surface shadow-card">
+                  {form.logoUrl ? (
+                    <img
+                      src={form.logoUrl}
+                      alt={form.shopName || 'Shop logo preview'}
+                      className="h-full w-full object-contain p-1"
+                    />
+                  ) : (
+                    <ImageIcon className="h-5 w-5 text-muted-foreground/60" />
+                  )}
+                </div>
+                <div className="flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      className="sr-only"
+                      onChange={(e) => void handleLogoFileChange(e)}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={logoMutation.isPending}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {logoMutation.isPending
+                        ? 'Saving...'
+                        : form.logoUrl
+                          ? 'Change Logo'
+                          : 'Upload Logo'}
+                    </Button>
+                    {form.logoUrl && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={logoMutation.isPending}
+                        className="text-destructive hover:bg-destructive-soft hover:text-destructive"
+                        onClick={() => {
+                          setStatusMsg(null);
+                          setForm({ ...form, logoUrl: '' });
+                          logoMutation.mutate('');
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                  <Input
+                    value={form.logoUrl?.startsWith('data:') ? '' : (form.logoUrl ?? '')}
+                    placeholder={
+                      form.logoUrl?.startsWith('data:')
+                        ? 'Uploaded logo saved'
+                        : 'Or paste logo URL (https://...)'
+                    }
+                    onChange={(e) => {
+                      setForm({ ...form, logoUrl: e.target.value });
+                      setLogoDirty(true);
+                    }}
+                  />
+                </div>
+              </div>
+            </FormField>
             <FormField label="Shop Name" required>
               <Input
                 value={form.shopName}
@@ -170,20 +343,12 @@ export function SettingsPage() {
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
               />
             </FormField>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="GSTIN (optional)">
-                <Input
-                  value={form.gstin ?? ''}
-                  onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
-                />
-              </FormField>
-              <FormField label="Logo URL (optional)">
-                <Input
-                  value={form.logoUrl ?? ''}
-                  onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
-                />
-              </FormField>
-            </div>
+            <FormField label="GSTIN (optional)">
+              <Input
+                value={form.gstin ?? ''}
+                onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+              />
+            </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Currency">
                 <Input value="INR (₹)" disabled />

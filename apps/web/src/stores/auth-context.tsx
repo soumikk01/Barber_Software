@@ -2,11 +2,20 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import type { AuthUser } from '@barber-pos/shared';
 import { api, setAccessToken, setAuthExpiredHandler } from '@/lib/api-client';
 
+export interface RegisterOwnerPayload {
+  ownerName: string;
+  shopName: string;
+  phone: string;
+  email: string;
+  password: string;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (identifier: string, password: string) => Promise<AuthUser>;
+  registerOwner: (payload: RegisterOwnerPayload) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -55,6 +64,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return data.user;
   }, []);
 
+  const registerOwner = useCallback(async (payload: RegisterOwnerPayload) => {
+    const data = await api.post<{ accessToken: string; user: AuthUser }>(
+      '/auth/register',
+      payload,
+      { skipAuth: true },
+    );
+    setAccessToken(data.accessToken);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.post('/auth/logout', undefined, { skipAuth: true });
@@ -70,6 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!user,
         isLoading,
         login,
+        registerOwner,
         logout,
         refreshSession,
       }}

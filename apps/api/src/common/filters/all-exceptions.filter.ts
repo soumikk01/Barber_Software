@@ -11,6 +11,9 @@ import type { Request, Response } from 'express';
 interface MongoLikeError {
   code?: number;
   name?: string;
+  status?: number;
+  statusCode?: number;
+  type?: string;
   keyPattern?: Record<string, unknown>;
   keyValue?: Record<string, unknown>;
   errors?: Record<string, { message?: string }>;
@@ -104,6 +107,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       code = 'VALIDATION_ERROR';
       message = 'Database validation failed';
       details = Object.values(err.errors ?? {}).map((e) => e.message ?? 'Invalid value');
+    } else if (this.isPayloadTooLargeError(exception)) {
+      statusCode = HttpStatus.PAYLOAD_TOO_LARGE;
+      code = 'PAYLOAD_TOO_LARGE';
+      message = 'Request payload exceeds the maximum allowed size (2 MB)';
     } else if (this.isMongooseCastError(exception)) {
       statusCode = HttpStatus.BAD_REQUEST;
       code = 'INVALID_IDENTIFIER';
@@ -147,6 +154,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
         return 'NOT_FOUND';
       case HttpStatus.CONFLICT:
         return 'CONFLICT';
+      case HttpStatus.PAYLOAD_TOO_LARGE:
+        return 'PAYLOAD_TOO_LARGE';
       case HttpStatus.TOO_MANY_REQUESTS:
         return 'RATE_LIMITED';
       default:
@@ -164,5 +173,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
   private isMongooseCastError(err: unknown): boolean {
     return typeof err === 'object' && err !== null && (err as MongoLikeError).name === 'CastError';
+  }
+
+  private isPayloadTooLargeError(err: unknown): boolean {
+    if (typeof err !== 'object' || err === null) return false;
+    const e = err as MongoLikeError;
+    return (
+      e.type === 'entity.too.large' ||
+      e.status === HttpStatus.PAYLOAD_TOO_LARGE ||
+      e.statusCode === HttpStatus.PAYLOAD_TOO_LARGE
+    );
   }
 }

@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { AuthUser, Role, normalizePhone } from '@barber-pos/shared';
+import { ALL_PERMISSIONS, AuthUser, Role, UserStatus, normalizePhone } from '@barber-pos/shared';
 import { User, UserDocument } from './schemas/user.schema';
 import { toId } from '../common/utils/helpers';
 
@@ -36,6 +36,37 @@ export class UsersService {
 
   async countByRole(role: Role): Promise<number> {
     return this.userModel.countDocuments({ role }).exec();
+  }
+
+  async createOwner(input: {
+    fullName: string;
+    email: string;
+    phone: string;
+    passwordHash: string;
+  }): Promise<UserDocument> {
+    const email = input.email.trim().toLowerCase();
+    const phone = normalizePhone(input.phone.trim());
+
+    const existing = await this.userModel
+      .findOne({ $or: [{ email }, { phone }] })
+      .lean()
+      .exec();
+
+    if (existing) {
+      throw new ConflictException('An account with this email or phone number already exists');
+    }
+
+    return this.userModel.create({
+      fullName: input.fullName.trim(),
+      email,
+      phone,
+      passwordHash: input.passwordHash,
+      role: Role.OWNER,
+      permissions: [...ALL_PERMISSIONS],
+      jobRole: 'Shop Owner',
+      status: UserStatus.ACTIVE,
+      joiningDate: new Date(),
+    });
   }
 
   async updateLastLogin(id: string): Promise<void> {

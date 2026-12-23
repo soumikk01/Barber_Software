@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   Bell,
   Boxes,
   ChevronDown,
+  Cookie,
   FileText,
   FolderTree,
   KeyRound,
@@ -26,8 +27,12 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/stores/auth-context';
-import { TensilMarkSvg } from '@/components/brand/tensil-logo';
+import {
+  canRunLogoIntro,
+  LogoIntroOverlay,
+} from '@/components/brand/logo-intro-overlay';
 import { api } from '@/lib/api-client';
+import { openCookiePreferences } from '@/lib/cookie-consent';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -93,6 +98,13 @@ interface LowStockItem {
 export function OwnerLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [fromLogin] = useState(() =>
+    Boolean((location.state as { fromLogin?: boolean } | null)?.fromLogin),
+  );
+  const [introStage, setIntroStage] = useState<'splash' | 'revealing' | 'done'>(() =>
+    canRunLogoIntro() ? 'splash' : 'done',
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -111,10 +123,15 @@ export function OwnerLayout() {
     refetchInterval: 60_000,
   });
 
-  const { data: settingsData } = useQuery<{ shopName: string }>({
+  const { data: settingsData } = useQuery<{ shopName: string; logoUrl?: string }>({
     queryKey: ['shop-settings'],
-    queryFn: () => api.get<{ shopName: string }>('/settings'),
+    queryFn: () => api.get<{ shopName: string; logoUrl?: string }>('/settings'),
   });
+  const [logoError, setLogoError] = useState(false);
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [settingsData?.logoUrl]);
 
   const handleLogout = async () => {
     await logout();
@@ -152,21 +169,42 @@ export function OwnerLayout() {
 
   const SidebarContent = (
     <div className="kl-sidebar-bg flex h-full flex-col text-white">
-      <div className="flex h-14 items-center gap-2.5 border-b border-white/10 px-5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-white/15 bg-white/[0.08] backdrop-blur-sm">
-          <TensilMarkSvg className="h-5 w-5" />
-        </div>
+      <div
+        data-tensil-logo-target="admin"
+        className="flex h-14 items-center gap-2.5 border-b border-white/10 px-5"
+      >
+        {settingsData?.logoUrl && !logoError ? (
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-white/15 bg-white/95 shadow-card">
+            <img
+              src={settingsData.logoUrl}
+              alt={settingsData.shopName || 'Shop logo'}
+              onError={() => setLogoError(true)}
+              className="h-full w-full object-contain p-0.5"
+            />
+          </div>
+        ) : (
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white text-[#030712] shadow-card">
+            <Scissors className="h-4 w-4" />
+          </div>
+        )}
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold tracking-[-0.02em] text-white">
-            {settingsData?.shopName ?? 'Tensil POS'}
+            {settingsData?.shopName ?? 'My Shop'}
           </div>
-          <div className="text-[10px] uppercase tracking-widest text-white/50">
-            Tensil POS • Owner Portal
+          <div className="truncate text-[10px] uppercase tracking-widest text-white/50">
+            Owner Portal
           </div>
         </div>
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Primary navigation">
+      <nav
+        className={cn(
+          'flex-1 space-y-5 overflow-y-auto px-3 py-4',
+          introStage === 'splash' && 'kl-admin-hidden',
+          introStage === 'revealing' && 'kl-admin-reveal-nav',
+        )}
+        aria-label="Primary navigation"
+      >
         {NAV_GROUPS.map((group) => (
           <div key={group.label}>
             <div className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">
@@ -203,7 +241,13 @@ export function OwnerLayout() {
         ))}
       </nav>
 
-      <div className="border-t border-white/10 p-3">
+      <div
+        className={cn(
+          'border-t border-white/10 p-3',
+          introStage === 'splash' && 'kl-admin-hidden',
+          introStage === 'revealing' && 'kl-admin-reveal-nav',
+        )}
+      >
         <div className="rounded-xl border border-white/10 bg-[#0b0813]/45 px-3 py-2.5 text-xs backdrop-blur-md">
           <div className="flex items-center justify-between gap-1.5">
             <span className="flex items-center gap-1.5 font-medium text-white/90">
@@ -254,9 +298,16 @@ export function OwnerLayout() {
       {/* Main Content */}
       <div className="flex flex-1 flex-col lg:pl-60">
         <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-white/85 px-4 backdrop-blur-xl lg:px-6">
-          <div className="flex items-center gap-2">
+          <div
+            className={cn(
+              'flex items-center gap-2',
+              introStage === 'splash' && 'kl-admin-hidden',
+              introStage === 'revealing' && 'kl-admin-reveal-header',
+            )}
+          >
             <button
               type="button"
+              data-tensil-logo-target="admin-mobile"
               onClick={() => setMobileOpen(true)}
               className="rounded-lg p-1.5 text-foreground hover:bg-muted lg:hidden"
               aria-label="Open navigation menu"
@@ -273,7 +324,13 @@ export function OwnerLayout() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div
+            className={cn(
+              'flex items-center gap-2',
+              introStage === 'splash' && 'kl-admin-hidden',
+              introStage === 'revealing' && 'kl-admin-reveal-header',
+            )}
+          >
             {/* Notifications Bell */}
             <div className="relative">
               <button
@@ -390,6 +447,17 @@ export function OwnerLayout() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openCookiePreferences();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-foreground hover:bg-muted"
+                  >
+                    <Cookie className="h-3.5 w-3.5" />
+                    Cookie Preferences
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleLogout}
                     className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-border px-2.5 py-2 text-xs text-destructive hover:bg-destructive-soft"
                   >
@@ -403,7 +471,13 @@ export function OwnerLayout() {
         </header>
 
         <main className="flex-1 p-4 lg:p-6">
-          <div className="mx-auto max-w-[1400px]">
+          <div
+            className={cn(
+              'mx-auto max-w-[1400px]',
+              introStage === 'splash' && 'kl-admin-hidden',
+              introStage === 'revealing' && 'kl-admin-reveal-main',
+            )}
+          >
             <Outlet />
           </div>
         </main>
@@ -516,6 +590,17 @@ export function OwnerLayout() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {introStage !== 'done' && (
+        <LogoIntroOverlay
+          mode="admin"
+          targetSelector='aside.lg\:fixed [data-tensil-logo-target="admin"]'
+          fallbackSelector='[data-tensil-logo-target="admin-mobile"]'
+          subtitle={fromLogin ? 'Signing you in…' : 'Owner Admin Portal'}
+          onLandingStart={() => setIntroStage('revealing')}
+          onComplete={() => setIntroStage('done')}
+        />
+      )}
     </div>
   );
 }

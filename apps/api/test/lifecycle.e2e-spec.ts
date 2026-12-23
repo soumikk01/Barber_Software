@@ -381,4 +381,44 @@ describe('Full Shop Lifecycle, Concurrency, RBAC & Reports (e2e)', () => {
       .set('Authorization', `Bearer ${employeeToken}`)
       .expect(401);
   });
+
+  it('accepts >100 KB shop logo uploads, returns logoUrl on receipt, and rejects >2 MB payloads with 413', async () => {
+    const server = ctx.app.getHttpServer();
+
+    const loginRes = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ identifier: ctx.ownerCreds.email, password: ctx.ownerCreds.password })
+      .expect(200);
+    const ownerToken = loginRes.body.data.accessToken as string;
+
+    // ~180 KB base64 payload (well above Express/Nest default 100 KB limit, well under 2 MB)
+    const largeLogoDataUrl = `data:image/png;base64,${'A'.repeat(180 * 1024)}`;
+
+    const settingsRes = await request(server)
+      .patch('/api/v1/settings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ logoUrl: largeLogoDataUrl })
+      .expect(200);
+    expect(settingsRes.body.data.logoUrl).toBe(largeLogoDataUrl);
+
+    const billsRes = await request(server)
+      .get('/api/v1/billing')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    const billId = billsRes.body.data[0].id as string;
+
+    const receiptRes = await request(server)
+      .get(`/api/v1/billing/${billId}/receipt`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(receiptRes.body.data.shop.logoUrl).toBe(largeLogoDataUrl);
+
+    // ~2.2 MB payload must be rejected with HTTP 413 Payload Too Large
+    const oversizedLogoDataUrl = `data:image/png;base64,${'A'.repeat(2300 * 1024)}`;
+    await request(server)
+      .patch('/api/v1/settings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ logoUrl: oversizedLogoDataUrl })
+      .expect(413);
+  });
 });

@@ -736,6 +736,7 @@ export class BillingService {
     return {
       shop: {
         shopName: settings.shopName,
+        logoUrl: settings.logoUrl,
         address: settings.address,
         phone: settings.phone,
         email: settings.email,
