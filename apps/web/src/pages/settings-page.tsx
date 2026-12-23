@@ -120,9 +120,30 @@ export function SettingsPage() {
       setForm(updated);
       setLogoDirty(false);
       void qc.invalidateQueries({ queryKey: ['shop-settings'] });
+      void qc.invalidateQueries({ queryKey: ['bill-receipt'] });
       setStatusMsg({ type: 'success', text: 'Shop settings saved successfully.' });
     },
     onError: (err) => setStatusMsg({ type: 'error', text: (err as Error).message }),
+  });
+
+  const logoMutation = useMutation({
+    mutationFn: (logoUrl: string) => api.patch<ShopSettings>('/settings', { logoUrl }),
+    onSuccess: (updated, submittedLogoUrl) => {
+      setForm((prev) => (prev ? { ...prev, logoUrl: updated.logoUrl ?? '' } : updated));
+      setLogoDirty(false);
+      void qc.invalidateQueries({ queryKey: ['shop-settings'] });
+      void qc.invalidateQueries({ queryKey: ['bill-receipt'] });
+      setStatusMsg({
+        type: 'success',
+        text: submittedLogoUrl
+          ? 'Shop logo saved! It now appears in the sidebar and on all invoices.'
+          : 'Shop logo removed.',
+      });
+    },
+    onError: (err) => {
+      setLogoDirty(true);
+      setStatusMsg({ type: 'error', text: (err as Error).message });
+    },
   });
 
   const toggleDefaultPerm = (perm: Permission) => {
@@ -146,7 +167,7 @@ export function SettingsPage() {
     try {
       const dataUrl = await fileToLogoDataUrl(file);
       setForm((prev) => (prev ? { ...prev, logoUrl: dataUrl } : prev));
-      setLogoDirty(true);
+      logoMutation.mutate(dataUrl);
     } catch (err) {
       setStatusMsg({ type: 'error', text: (err as Error).message });
     }
@@ -220,9 +241,11 @@ export function SettingsPage() {
             <FormField
               label="Shop Logo"
               hint={
-                logoDirty
-                  ? 'Logo selected — click Save Settings to apply it to the sidebar and invoices.'
-                  : 'Upload PNG, JPG, WebP, or SVG (auto-resized to 256×256 max) or paste a direct image URL.'
+                logoMutation.isPending
+                  ? 'Saving shop logo...'
+                  : logoDirty
+                    ? 'Logo URL changed — click Save Settings to apply.'
+                    : 'Upload PNG, JPG, WebP, or SVG (auto-saved immediately & shown on sidebar and invoices) or paste a direct image URL.'
               }
             >
               <div className="flex flex-col gap-3 rounded-xl border border-border bg-canvas/70 p-3.5 sm:flex-row sm:items-center">
@@ -250,20 +273,27 @@ export function SettingsPage() {
                       type="button"
                       variant="outline"
                       size="sm"
+                      disabled={logoMutation.isPending}
                       onClick={() => fileInputRef.current?.click()}
                     >
                       <Upload className="h-3.5 w-3.5" />
-                      {form.logoUrl ? 'Change Logo' : 'Upload Logo'}
+                      {logoMutation.isPending
+                        ? 'Saving...'
+                        : form.logoUrl
+                          ? 'Change Logo'
+                          : 'Upload Logo'}
                     </Button>
                     {form.logoUrl && (
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
+                        disabled={logoMutation.isPending}
                         className="text-destructive hover:bg-destructive-soft hover:text-destructive"
                         onClick={() => {
+                          setStatusMsg(null);
                           setForm({ ...form, logoUrl: '' });
-                          setLogoDirty(true);
+                          logoMutation.mutate('');
                         }}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -275,7 +305,7 @@ export function SettingsPage() {
                     value={form.logoUrl?.startsWith('data:') ? '' : (form.logoUrl ?? '')}
                     placeholder={
                       form.logoUrl?.startsWith('data:')
-                        ? 'Uploaded image ready — click Save Settings'
+                        ? 'Uploaded logo saved'
                         : 'Or paste logo URL (https://...)'
                     }
                     onChange={(e) => {
