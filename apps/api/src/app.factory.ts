@@ -8,6 +8,8 @@ import helmet from 'helmet';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 
+const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+
 export function configureApp(app: INestApplication): INestApplication {
   const configService = app.get(ConfigService);
   const reflector = app.get(Reflector);
@@ -17,17 +19,24 @@ export function configureApp(app: INestApplication): INestApplication {
   app.use(json({ limit: '2mb' }));
   app.use(urlencoded({ extended: true, limit: '2mb' }));
 
+  const nodeEnv = configService.get<string>('NODE_ENV') ?? 'development';
   const frontendOrigins = (
     configService.get<string>('FRONTEND_URL') ?? 'http://localhost:5173,http://localhost:5174'
   )
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
   app.enableCors({
     origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-      // Allow same-origin / server-to-server / curl requests with no Origin header
-      if (!origin || frontendOrigins.includes(origin)) {
+      const normalizedOrigin = origin?.replace(/\/+$/, '');
+      // Allow same-origin / server-to-server / curl requests with no Origin header,
+      // configured FRONTEND_URL origins, and local loopback dev ports in development.
+      if (
+        !normalizedOrigin ||
+        frontendOrigins.includes(normalizedOrigin) ||
+        (nodeEnv === 'development' && LOCAL_DEV_ORIGIN_RE.test(normalizedOrigin))
+      ) {
         callback(null, true);
       } else {
         callback(new Error(`CORS origin "${origin}" is not allowed`), false);

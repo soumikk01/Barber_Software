@@ -7,7 +7,7 @@ const envSchema = z
     MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
     JWT_ACCESS_SECRET: z.string().min(16, 'JWT_ACCESS_SECRET must be at least 16 characters'),
     JWT_REFRESH_SECRET: z.string().min(16, 'JWT_REFRESH_SECRET must be at least 16 characters'),
-    FRONTEND_URL: z.string().default('http://localhost:5173'),
+    FRONTEND_URL: z.string().default('http://localhost:5173,http://localhost:5174'),
     ACCESS_TOKEN_EXPIRY: z.string().default('15m'),
     REFRESH_TOKEN_EXPIRY: z.string().default('7d'),
     SWAGGER_ENABLED: z
